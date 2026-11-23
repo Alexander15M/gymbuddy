@@ -1,0 +1,2 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+# No variables are required in Stage 0. Later stages add API_KEY, TELEGRAM_*, LLM_*.
