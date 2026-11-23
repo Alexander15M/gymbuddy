@@ -1,9 +1,16 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "gym-agent",
-  "main": "src/index.ts",
-  "compatibility_date": "2026-11-01",
-  "observability": {
-    "enabled": true
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "gym-agent",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-01",
+	"observability": {
+		"enabled": true
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "gym-agent",
+			"database_id": "0407a479-8dd6-4dd4-9b6e-e8b1ba34cbec"
+		}
+	]
 }

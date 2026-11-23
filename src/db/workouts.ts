@@ -1,0 +1,320 @@
+import type {
+  CreateWorkoutInput,
+  Workout,
+  WorkoutExercise,
+  WorkoutExerciseInput,
+  WorkoutSet,
+  WorkoutSource,
+} from "../domain/workout";
+import type { Page, PageOptions } from "../domain/page";
+
+interface WorkoutRow {
+  id: string;
+  workout_date: string;
+  workout_type: string;
+  notes: string | null;
+  source: WorkoutSource;
+  created_at: string;
+  updated_at: string;
+}
+
+interface WorkoutExerciseRow {
+  id: string;
+  workout_id: string;
+  exercise_id: string;
+  position: number;
+  canonical_name: string;
+  muscle_group: string | null;
+  equipment: string | null;
+}
+
+interface WorkoutSetRow {
+  id: string;
+  workout_exercise_id: string;
+  set_number: number;
+  reps: number | null;
+  weight: number | null;
+  weight_unit: "kg" | "lb" | null;
+  notes: string | null;
+}
+
+export interface ListWorkoutsOptions extends PageOptions {
+  workoutDateFrom?: string;
+  workoutDateTo?: string;
+  workoutType?: string;
+}
+
+function toWorkoutSet(row: WorkoutSetRow): WorkoutSet {
+  return {
+    id: row.id,
+    setNumber: row.set_number,
+    reps: row.reps,
+    weight: row.weight,
+    weightUnit: row.weight_unit,
+    notes: row.notes,
+  };
+}
+
+function hydrate(
+  workout: WorkoutRow,
+  exerciseRows: WorkoutExerciseRow[],
+  setRows: WorkoutSetRow[],
+): Workout {
+  const setsByExercise = new Map<string, WorkoutSet[]>();
+  for (const row of setRows) {
+    const list = setsByExercise.get(row.workout_exercise_id) ?? [];
+    list.push(toWorkoutSet(row));
+    setsByExercise.set(row.workout_exercise_id, list);
+  }
+
+  const exercises: WorkoutExercise[] = exerciseRows.map((row) => ({
+    id: row.id,
+    exerciseId: row.exercise_id,
+    canonicalName: row.canonical_name,
+    muscleGroup: row.muscle_group,
+    equipment: row.equipment,
+    position: row.position,
+    sets: setsByExercise.get(row.id) ?? [],
+  }));
+
+  return {
+    id: workout.id,
+    workoutDate: workout.workout_date,
+    workoutType: workout.workout_type,
+    notes: workout.notes,
+    source: workout.source,
+    createdAt: workout.created_at,
+    updatedAt: workout.updated_at,
+    exercises,
+  };
+}
+
+const EXERCISE_SELECT = `
+  SELECT we.id, we.workout_id, we.exercise_id, we.position,
+         e.canonical_name, e.muscle_group, e.equipment
+  FROM workout_exercises we
+  JOIN exercises e ON e.id = we.exercise_id`;
+
+function placeholders(count: number): string {
+  return Array.from({ length: count }, () => "?").join(", ");
+}
+
+export function workoutsRepository(db: D1Database) {
+  async function getById(id: string): Promise<Workout | null> {
+    const [workoutResult, exerciseResult, setResult] = (await db.batch([
+      db.prepare("SELECT * FROM workouts WHERE id = ?").bind(id),
+      db
+        .prepare(`${EXERCISE_SELECT} WHERE we.workout_id = ? ORDER BY we.position`)
+        .bind(id),
+      db
+        .prepare(
+          `SELECT ws.* FROM workout_sets ws
+           JOIN workout_exercises we ON we.id = ws.workout_exercise_id
+           WHERE we.workout_id = ?
+           ORDER BY we.position, ws.set_number`,
+        )
+        .bind(id),
+    ])) as [
+      D1Result<WorkoutRow>,
+      D1Result<WorkoutExerciseRow>,
+      D1Result<WorkoutSetRow>,
+    ];
+
+    const workout = workoutResult.results[0];
+    if (!workout) return null;
+    return hydrate(workout, exerciseResult.results, setResult.results);
+  }
+
+  return {
+    getById,
+
+    async create(input: CreateWorkoutInput): Promise<Workout> {
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      const source: WorkoutSource = input.source ?? "api";
+
+      const normalized: WorkoutExerciseInput[] = input.exercises.map((exercise) => {
+        const name = exercise.name.trim();
+        if (!name) throw new Error("exercise name must not be empty");
+        return { ...exercise, name };
+      });
+
+      const statements: D1PreparedStatement[] = [
+        db
+          .prepare(
+            `INSERT INTO workouts (id, workout_date, workout_type, notes, source, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            id,
+            input.workoutDate,
+            input.workoutType,
+            input.notes ?? null,
+            source,
+            now,
+            now,
+          ),
+      ];
+
+      // Reuse existing canonical exercises (case-insensitive), create the rest.
+      const uniqueNames = [...new Set(normalized.map((e) => e.name))];
+      const exerciseIds = new Map<string, string>();
+
+      if (uniqueNames.length > 0) {
+        const existing = await db
+          .prepare(
+            `SELECT id, canonical_name FROM exercises
+             WHERE canonical_name COLLATE NOCASE IN (${placeholders(uniqueNames.length)})`,
+          )
+          .bind(...uniqueNames)
+          .all<{ id: string; canonical_name: string }>();
+
+        for (const row of existing.results) {
+          exerciseIds.set(row.canonical_name.toLowerCase(), row.id);
+        }
+      }
+
+      for (const exercise of normalized) {
+        const key = exercise.name.toLowerCase();
+        if (exerciseIds.has(key)) continue;
+
+        const exerciseId = crypto.randomUUID();
+        exerciseIds.set(key, exerciseId);
+        statements.push(
+          db
+            .prepare(
+              `INSERT OR IGNORE INTO exercises (id, canonical_name, muscle_group, equipment, created_at)
+               VALUES (?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              exerciseId,
+              exercise.name,
+              exercise.muscleGroup ?? null,
+              exercise.equipment ?? null,
+              now,
+            ),
+        );
+      }
+
+      normalized.forEach((exercise, position) => {
+        const workoutExerciseId = crypto.randomUUID();
+        const exerciseId = exerciseIds.get(exercise.name.toLowerCase());
+        if (!exerciseId) throw new Error("failed to resolve exercise id");
+
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO workout_exercises (id, workout_id, exercise_id, position)
+               VALUES (?, ?, ?, ?)`,
+            )
+            .bind(workoutExerciseId, id, exerciseId, position),
+        );
+
+        exercise.sets.forEach((set, index) => {
+          statements.push(
+            db
+              .prepare(
+                `INSERT INTO workout_sets
+                   (id, workout_exercise_id, set_number, reps, weight, weight_unit, notes)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              )
+              .bind(
+                crypto.randomUUID(),
+                workoutExerciseId,
+                index + 1,
+                set.reps ?? null,
+                set.weight ?? null,
+                set.weightUnit ?? null,
+                set.notes ?? null,
+              ),
+          );
+        });
+      });
+
+      await db.batch(statements);
+
+      const created = await getById(id);
+      if (!created) throw new Error("workout disappeared after insert");
+      return created;
+    },
+
+    async list(options: ListWorkoutsOptions): Promise<Page<Workout>> {
+      const filters: string[] = [];
+      const params: (string | number)[] = [];
+
+      if (options.workoutDateFrom) {
+        filters.push("workout_date >= ?");
+        params.push(options.workoutDateFrom);
+      }
+      if (options.workoutDateTo) {
+        filters.push("workout_date <= ?");
+        params.push(options.workoutDateTo);
+      }
+      if (options.workoutType) {
+        filters.push("workout_type = ?");
+        params.push(options.workoutType);
+      }
+
+      const where = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
+
+      const [workoutResult, countResult] = (await db.batch([
+        db
+          .prepare(
+            `SELECT * FROM workouts ${where}
+             ORDER BY workout_date DESC, created_at DESC
+             LIMIT ? OFFSET ?`,
+          )
+          .bind(...params, options.limit, options.offset),
+        db
+          .prepare(`SELECT COUNT(*) AS total FROM workouts ${where}`)
+          .bind(...params),
+      ])) as [D1Result<WorkoutRow>, D1Result<{ total: number }>];
+
+      const workoutRows = workoutResult.results;
+      const total = countResult.results[0]?.total ?? 0;
+      if (workoutRows.length === 0) return { items: [], total };
+
+      const ids = workoutRows.map((row) => row.id);
+      const idList = placeholders(ids.length);
+
+      const [exerciseResult, setResult] = (await db.batch([
+        db
+          .prepare(
+            `${EXERCISE_SELECT}
+             WHERE we.workout_id IN (${idList})
+             ORDER BY we.workout_id, we.position`,
+          )
+          .bind(...ids),
+        db
+          .prepare(
+            `SELECT ws.* FROM workout_sets ws
+             JOIN workout_exercises we ON we.id = ws.workout_exercise_id
+             WHERE we.workout_id IN (${idList})
+             ORDER BY we.workout_id, we.position, ws.set_number`,
+          )
+          .bind(...ids),
+      ])) as [D1Result<WorkoutExerciseRow>, D1Result<WorkoutSetRow>];
+
+      return {
+        items: workoutRows.map((workout) =>
+          hydrate(
+            workout,
+            exerciseResult.results.filter((row) => row.workout_id === workout.id),
+            setResult.results,
+          ),
+        ),
+        total,
+      };
+    },
+
+    async deleteById(id: string): Promise<boolean> {
+      const result = await db
+        .prepare("DELETE FROM workouts WHERE id = ?")
+        .bind(id)
+        .run();
+      return result.meta.changes > 0;
+    },
+  };
+}
+
+export type WorkoutsRepository = ReturnType<typeof workoutsRepository>;
