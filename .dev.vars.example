@@ -1,2 +1,5 @@
 # Copy to .dev.vars for local development. Never commit .dev.vars.
-# No variables are required in Stage 0. Later stages add API_KEY, TELEGRAM_*, LLM_*.
+
+# Required by all private API endpoints. Any long random string locally.
+# Production: pnpm wrangler secret put API_KEY
+API_KEY=local-dev-key

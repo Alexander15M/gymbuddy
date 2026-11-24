@@ -1,0 +1,108 @@
+# Roadmap
+
+Working plan for Gym Agent. Stages are built in order; each one is finished, tested, and documented before the next starts. This file records stage status, decisions, and open items. User-facing usage docs live in `README.md`.
+
+## Status
+
+| Stage | Scope | Status |
+| --- | --- | --- |
+| 0 | Worker setup, Hono, health endpoint, tests, deploy | Done |
+| 1 | D1 database, schema, migrations, repositories | Done |
+| 2 | REST API, API-key auth, CRUD, validation | Done |
+| 3 | Telegram bot, webhook, idempotency, allowlist | Not started |
+| 4 | LLM extraction, structured output, Zod validation | Not started |
+| 5 | Workout management, corrections, clarification | Not started |
+| 6 | Historical queries and analytics | Not started |
+| 7 | Reliability, monitoring, retention, docs | Not started |
+
+## Current open items
+
+None. Next: Stage 3 (Telegram webhook, idempotency, allowlist).
+
+## Stage 0 — Project initialization
+
+Objective: deployable Worker with a health endpoint and a test harness.
+
+Decisions:
+- Hono for routing (Workers-native, typed params, middleware).
+- `@cloudflare/vitest-plugin` (the Vitest pool package is deprecated and renamed).
+- TypeScript 7.0, strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`.
+- Node 22 pinned in `.nvmrc` and `engines`; Cloudflare account only needed to deploy.
+- `pnpm release` for deploy because `pnpm deploy` is a built-in pnpm command.
+- LF line endings via `.gitattributes`.
+
+Acceptance: typecheck and tests pass, `pnpm dev` serves `/api/v1/health`, deploy verified with `curl`, README documents commands and env vars. Met and deployed.
+
+## Stage 1 — Database
+
+Objective: schema, migrations, and repositories.
+
+Decisions:
+- Plain SQL repositories, no ORM.
+- TEXT UUID primary keys generated in the app, so a whole workout writes in one atomic `db.batch()` with known child IDs.
+- ISO-8601 UTC TEXT timestamps.
+- `workout_type` free text; `source` constrained to `api`/`telegram`.
+- `weight_unit` constrained to `kg`/`lb` or `NULL`; `reps`/`weight` nullable because extraction must not invent values.
+- `exercises.canonical_name` unique case-insensitively.
+- Foreign keys with cascade on `workout_exercises` and `workout_sets`; `exercises` kept.
+- `inbox_messages.telegram_update_id` unique, for webhook idempotency.
+- Tests run in workerd against real D1. The plugin shares storage within a test file, so `test/setup.ts` truncates tables `beforeEach`.
+
+Acceptance: migrations apply locally and remotely; repository tests cover create, heterogeneous sets, exercise reuse, atomic rollback, pagination, filters, cascade delete, search. Met: 13 tests.
+
+## Stage 2 — REST API
+
+Objective: versioned CRUD API with auth, validation, pagination, and docs.
+
+Decisions:
+- Auth via `X-API-Key`, SHA-256 hashed constant-time comparison, fail closed when unset.
+- Zod schemas reject unknown fields; errors carry `{ path, message }` details.
+- `source` is server-controlled and never accepted from clients.
+- PATCH updates workout fields only (`workoutDate`, `workoutType`, `notes`); exercise/set edits belong to Stage 5.
+- Pagination `limit` 1–100 (default 20), `offset` ≥ 0; responses include `items`, `total`, `limit`, `offset`.
+- Filters `from`, `to` (`YYYY-MM-DD`), `type`.
+- `DELETE` returns `{ id, deleted: true }` rather than 204, to keep one JSON envelope.
+
+Acceptance: 16 API tests (auth, validation, CRUD, pagination, filters, errors) plus the existing 13. Met locally and verified live: production `API_KEY` set, deploy at `https://gym-agent.alexanderdev-contact.workers.dev`, every route hit once authorized plus one unauthorized `401`.
+
+## Stage 3 — Telegram
+
+Objective: webhook ingestion with idempotency and no premature acknowledgements.
+
+Planned:
+- `POST /telegram/webhook`, secret header verification, sender ID allowlist.
+- Persist `inbox_messages` before work; duplicate `telegram_update_id` is a no-op success.
+- Text-only initially; unsupported messages get a clear reply.
+- Reply only after persistence succeeds.
+- Env: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_ALLOWED_USER_ID`.
+- Tests: bad secret, wrong sender, duplicate update, unsupported message, persistence failure.
+
+## Stage 4 — Extraction
+
+Objective: natural language to validated structured workouts.
+
+Planned:
+- Provider-agnostic interface; configurable provider/model.
+- Versioned prompt and Zod extraction schema; reject and clarify on invalid or low-confidence output.
+- Never invent reps, weight, unit, or date; distinguish per-dumbbell from combined weight.
+- Alias and typo handling for exercise names.
+- Jev (TypeSafe AI, early access) considered only for intent/confidence classification later; extraction keeps a generative LLM. Provider stays swappable.
+
+## Stage 5 — Workout management
+
+Planned: append exercises/sets, correct saved data, delete records, group multiple messages into one workout, confirm persistence, clarification flows. Never merge distinct workouts by date alone.
+
+## Stage 6 — Historical intelligence
+
+Planned: deterministic SQL for aggregates (last session, heaviest lift, weekly sets); LLM only interprets the question and phrases the answer.
+
+## Stage 7 — Reliability and operations
+
+Planned: rate limiting, retention cleanup for `inbox_messages`, structured logging and error taxonomy, backup/export strategy, deployment and monitoring runbook, final documentation pass.
+
+## Standing constraints
+
+- Stay within Cloudflare free-tier allowances; no always-on servers, Docker, Redis, or extra services.
+- Strict TypeScript; domain logic stays free of infrastructure imports.
+- Every stage ships with tests and documentation updates.
+- Never log or commit secrets or unnecessary raw message content.

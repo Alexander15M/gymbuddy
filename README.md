@@ -4,7 +4,7 @@ Standalone microservice that turns natural-language gym messages (via Telegram) 
 
 Stack: TypeScript, Cloudflare Workers, Hono, D1, Vitest.
 
-Status: **Stage 1** (D1 schema, migrations, repositories). REST API CRUD lands in Stage 2.
+Status: **Stage 2** (REST API, API-key auth, CRUD). Telegram ingestion follows in Stage 3. Stage status, decisions, and open items: [ROADMAP.md](./ROADMAP.md).
 
 ## Requirements
 
@@ -53,13 +53,29 @@ pnpm db:migrate:remote   # deployed database
 
 ## API
 
+### Authentication
+
+Every route except `/api/v1/health` requires the header `X-API-Key: <API_KEY>`. Missing or wrong keys return `401 unauthorized`. If the server has no `API_KEY` configured, private routes return `500 server_misconfigured`.
+
 ### Response envelope
 
-Success: `{ "data": ... }`. Error: `{ "error": { "code": "...", "message": "..." } }`.
+Success: `{ "data": ... }`. Errors: `{ "error": { "code", "message", "details?" } }`, where `details` is an optional list of `{ "path", "message" }`.
+
+Error codes: `validation_error` (400), `invalid_json` (400), `unauthorized` (401), `not_found` (404), `method_not_allowed` (405), `server_misconfigured` (500), `internal_error` (500).
+
+### Endpoints
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/health` | no | Liveness probe |
+| GET | `/api/v1/workouts` | yes | List workouts (paginated, filterable) |
+| POST | `/api/v1/workouts` | yes | Create a workout |
+| GET | `/api/v1/workouts/:id` | yes | Fetch one workout |
+| PATCH | `/api/v1/workouts/:id` | yes | Update workout fields |
+| DELETE | `/api/v1/workouts/:id` | yes | Delete a workout |
+| GET | `/api/v1/exercises` | yes | List exercises (paginated, searchable) |
 
 ### `GET /api/v1/health`
-
-No authentication. Liveness probe.
 
 `200 OK`
 ```json
@@ -68,15 +84,150 @@ No authentication. Liveness probe.
 
 Other methods return `405` with an `Allow: GET` header. Unknown paths return `404 not_found`.
 
+### Workout object
+
+```json
+{
+  "data": {
+    "id": "6f1c...",
+    "workoutDate": "2026-11-20",
+    "workoutType": "push",
+    "notes": "felt strong",
+    "source": "api",
+    "createdAt": "2026-11-20T18:04:00.000Z",
+    "updatedAt": "2026-11-20T18:04:00.000Z",
+    "exercises": [
+      {
+        "id": "a2b3...",
+        "exerciseId": "d4e5...",
+        "canonicalName": "Bench Press",
+        "muscleGroup": "chest",
+        "equipment": "barbell",
+        "position": 0,
+        "sets": [
+          { "id": "f6a7...", "setNumber": 1, "reps": 10, "weight": 40, "weightUnit": "kg", "notes": null }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`source` is set by the server (`api` here, `telegram` later) and is not accepted from clients. `weight`, `reps`, and `weightUnit` are `null` when unknown; the server never invents values.
+
+### `POST /api/v1/workouts`
+
+Body (unknown fields rejected):
+
+```json
+{
+  "workoutDate": "2026-11-20",
+  "workoutType": "push",
+  "notes": "optional, nullable",
+  "exercises": [
+    {
+      "name": "Bench Press",
+      "muscleGroup": "chest",
+      "equipment": "barbell",
+      "sets": [
+        { "reps": 10, "weight": 40, "weightUnit": "kg", "notes": null }
+      ]
+    }
+  ]
+}
+```
+
+- `workoutDate`: `YYYY-MM-DD`, required.
+- `workoutType`: non-empty string, required.
+- `exercises`: 0–50 items; `sets`: 0–100 per exercise.
+- `weightUnit`: `kg` or `lb`; if set, `weight` is required.
+- New exercise names are created automatically. Names match existing exercises case-insensitively.
+- Sets are stored in the order given; set numbers are assigned 1..n. Heterogeneous sets are preserved.
+
+`201 Created` with the workout object.
+
+### `GET /api/v1/workouts`
+
+Query parameters (all optional):
+
+| Param | Type | Notes |
+| --- | --- | --- |
+| `limit` | integer | 1–100, default 20 |
+| `offset` | integer | ≥ 0, default 0 |
+| `from` | `YYYY-MM-DD` | `workout_date >= from` |
+| `to` | `YYYY-MM-DD` | `workout_date <= to` |
+| `type` | string | exact `workoutType` match |
+
+```json
+{ "data": { "items": [], "total": 0, "limit": 20, "offset": 0 } }
+```
+
+Sorted by `workout_date` descending. `from` after `to` returns `400`.
+
+### `PATCH /api/v1/workouts/:id`
+
+Body: any subset of `workoutDate`, `workoutType`, `notes` (nullable). At least one field is required; unknown fields are rejected. Sets and exercises cannot be edited here yet. Returns the updated workout.
+
+### `DELETE /api/v1/workouts/:id`
+
+`200 OK` → `{ "data": { "id": "...", "deleted": true } }`. Cascades to the workout's exercises and sets; shared `exercises` rows are kept.
+
+### `GET /api/v1/exercises`
+
+Query parameters: `limit` (1–100, default 20), `offset` (≥ 0), `search` (substring, case-insensitive).
+
+```json
+{
+  "data": {
+    "items": [
+      {
+        "id": "d4e5...",
+        "canonicalName": "Bench Press",
+        "muscleGroup": "chest",
+        "equipment": "barbell",
+        "createdAt": "2026-11-20T18:04:00.000Z"
+      }
+    ],
+    "total": 1,
+    "limit": 20,
+    "offset": 0
+  }
+}
+```
+
+### Example calls
+
+```sh
+curl -s https://<worker>/api/v1/health
+curl -s -H "X-API-Key: $API_KEY" "https://<worker>/api/v1/workouts?limit=5"
+curl -s -X POST -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
+  -d '{"workoutDate":"2026-11-20","workoutType":"push","exercises":[{"name":"Bench Press","sets":[{"reps":10,"weight":40,"weightUnit":"kg"}]}]}' \
+  https://<worker>/api/v1/workouts
+```
+
 ## Environment variables
 
-None required yet. Local values go in `.dev.vars` (gitignored; see `.dev.vars.example`). Production secrets use `wrangler secret put <NAME>`. Each stage documents the variables it adds here.
+| Name | Required | Where | Purpose |
+| --- | --- | --- | --- |
+| `API_KEY` | yes | secret | Key required by private API routes |
+
+Local: copy `.dev.vars.example` to `.dev.vars` and set a random value (gitignored). Production:
+
+```sh
+pnpm wrangler secret put API_KEY
+```
+
+Never commit secrets. Later stages add `TELEGRAM_*` and `LLM_*` variables here.
 
 ## Project layout
 
 ```
 src/index.ts              Worker entry, Hono app, global 404/500 handlers
+src/env.ts                Env augmentation for secrets
 src/http/response.ts      Response envelope helpers
+src/http/schemas.ts       Zod request schemas
+src/http/validation.ts    JSON/query parsing helpers
+src/http/middleware/      API-key auth
 src/http/routes/          Route modules
 src/domain/               Domain types, no infrastructure imports
 src/db/                   D1 repositories

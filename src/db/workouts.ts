@@ -44,6 +44,12 @@ export interface ListWorkoutsOptions extends PageOptions {
   workoutType?: string;
 }
 
+export interface UpdateWorkoutInput {
+  workoutDate?: string;
+  workoutType?: string;
+  notes?: string | null;
+}
+
 function toWorkoutSet(row: WorkoutSetRow): WorkoutSet {
   return {
     id: row.id,
@@ -313,6 +319,37 @@ export function workoutsRepository(db: D1Database) {
         .bind(id)
         .run();
       return result.meta.changes > 0;
+    },
+
+    async updateById(id: string, patch: UpdateWorkoutInput): Promise<Workout | null> {
+      const assignments: string[] = [];
+      const params: (string | null)[] = [];
+
+      if (patch.workoutDate !== undefined) {
+        assignments.push("workout_date = ?");
+        params.push(patch.workoutDate);
+      }
+      if (patch.workoutType !== undefined) {
+        assignments.push("workout_type = ?");
+        params.push(patch.workoutType);
+      }
+      if (patch.notes !== undefined) {
+        assignments.push("notes = ?");
+        params.push(patch.notes);
+      }
+
+      if (assignments.length === 0) return getById(id);
+
+      assignments.push("updated_at = ?");
+      params.push(new Date().toISOString(), id);
+
+      const result = await db
+        .prepare(`UPDATE workouts SET ${assignments.join(", ")} WHERE id = ?`)
+        .bind(...params)
+        .run();
+      if (result.meta.changes === 0) return null;
+
+      return getById(id);
     },
   };
 }
