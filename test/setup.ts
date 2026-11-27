@@ -10,6 +10,7 @@ beforeAll(async () => {
 // The plugin shares storage across tests in a file, so reset explicitly.
 beforeEach(async () => {
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM telegram_sessions"),
     env.DB.prepare("DELETE FROM inbox_messages"),
     env.DB.prepare("DELETE FROM workout_sets"),
     env.DB.prepare("DELETE FROM workout_exercises"),

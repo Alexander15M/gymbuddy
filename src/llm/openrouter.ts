@@ -57,6 +57,7 @@ export function createOpenRouterExtractor(
               content: buildExtractionUserPrompt(
                 ctx.messageText,
                 ctx.messageDate,
+                ctx.targetWorkout,
               ),
             },
           ],

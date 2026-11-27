@@ -52,11 +52,15 @@ function makeTextUpdate(overrides: Record<string, unknown> = {}) {
 function createFakeTelegram(
   extractResult:
     | WorkoutExtractionResult
-    | (() => Promise<WorkoutExtractionResult>) = defaultExtraction,
+    | ((
+        ctx: Parameters<WorkoutExtractor["extract"]>[0],
+      ) => Promise<WorkoutExtractionResult>) = defaultExtraction,
 ) {
-  const sendMessage = vi.fn<TelegramClient["sendMessage"]>(async () => {});
-  const extract = vi.fn<WorkoutExtractor["extract"]>(async () =>
-    typeof extractResult === "function" ? extractResult() : extractResult,
+  const sendMessage = vi.fn<TelegramClient["sendMessage"]>(async () => ({
+    messageId: 500,
+  }));
+  const extract = vi.fn<WorkoutExtractor["extract"]>(async (ctx) =>
+    typeof extractResult === "function" ? extractResult(ctx) : extractResult,
   );
   const app = createApp({
     createTelegramClient: () => ({ sendMessage }),
@@ -193,6 +197,7 @@ describe("POST /telegram/webhook", () => {
     expect(extract).toHaveBeenCalledWith({
       messageText: "Bench press 2x10 40kg",
       messageDate: "2023-11-14",
+      targetWorkout: null,
     });
 
     const saved = await workoutsRepository(env.DB).getById(body.data.workoutId);
@@ -350,6 +355,246 @@ describe("POST /telegram/webhook", () => {
 
     const stored = await inboxRepository(env.DB).getByUpdateId(7001);
     expect(stored?.status).toBe("failed");
+  });
+
+  it("appends exercises to the last workout without merging distinct creates on the same date", async () => {
+    const queue: WorkoutExtractionResult[] = [
+      defaultExtraction,
+      {
+        status: "extracted",
+        action: "append",
+        confidence: 0.9,
+        workout: {
+          workoutDate: null,
+          workoutType: null,
+          notes: null,
+          exercises: [
+            {
+              name: "Lateral Raise",
+              muscleGroup: "shoulders",
+              equipment: "dumbbell",
+              sets: [{ reps: 12, weight: 10, weightUnit: "kg", notes: null }],
+            },
+          ],
+        },
+        clarificationQuestion: null,
+      },
+      defaultExtraction,
+    ];
+    const { app, sendMessage } = createFakeTelegram(async () => queue.shift()!);
+
+    const first = await postWebhook(app, makeTextUpdate({ update_id: 8001 }));
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as { data: { workoutId: string } };
+
+    const appended = await postWebhook(
+      app,
+      makeTextUpdate({
+        update_id: 8002,
+        message: {
+          message_id: 11,
+          from: { id: ALLOWED_USER_ID },
+          chat: { id: 9001, type: "private" },
+          date: 1700000000,
+          text: "also 12x10kg lateral raises",
+        },
+      }),
+    );
+    expect(appended.status).toBe(200);
+    expect(await appended.json()).toEqual({
+      data: { status: "updated", workoutId: firstBody.data.workoutId },
+    });
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      9001,
+      expect.stringContaining("Updated push workout"),
+      11,
+    );
+
+    const secondWorkout = await postWebhook(
+      app,
+      makeTextUpdate({
+        update_id: 8003,
+        message: {
+          message_id: 12,
+          from: { id: ALLOWED_USER_ID },
+          chat: { id: 9001, type: "private" },
+          date: 1700000000,
+          text: "second session same day",
+        },
+      }),
+    );
+    expect(secondWorkout.status).toBe(200);
+
+    const list = await workoutsRepository(env.DB).list({ limit: 10, offset: 0 });
+    expect(list.total).toBe(2);
+    const updatedFirst = await workoutsRepository(env.DB).getById(
+      firstBody.data.workoutId,
+    );
+    expect(updatedFirst?.exercises).toHaveLength(2);
+  });
+
+  it("updates and deletes the specific workout targeted by a reply", async () => {
+    let nextBotMsgId = 100;
+    const sendMessage = vi.fn<TelegramClient["sendMessage"]>(async () => ({
+      messageId: ++nextBotMsgId,
+    }));
+    const queue: WorkoutExtractionResult[] = [
+      defaultExtraction,
+      {
+        ...defaultExtraction,
+        workout: { ...defaultExtraction.workout!, workoutType: "legs" },
+      },
+      {
+        status: "extracted",
+        action: "update",
+        confidence: 0.95,
+        workout: {
+          workoutDate: null,
+          workoutType: "chest",
+          notes: "corrected",
+          exercises: [
+            {
+              name: "Bench Press",
+              muscleGroup: "chest",
+              equipment: "barbell",
+              sets: [{ reps: 10, weight: 45, weightUnit: "kg", notes: null }],
+            },
+          ],
+        },
+        clarificationQuestion: null,
+      },
+      {
+        status: "extracted",
+        action: "delete",
+        confidence: 0.98,
+        workout: null,
+        clarificationQuestion: null,
+      },
+    ];
+    const extract = vi.fn<WorkoutExtractor["extract"]>(async () => queue.shift()!);
+    const app = createApp({
+      createTelegramClient: () => ({ sendMessage }),
+      createWorkoutExtractor: () => ({ extract }),
+    });
+
+    const w1Res = await postWebhook(app, makeTextUpdate({ update_id: 8101 }));
+    const w1Id = ((await w1Res.json()) as { data: { workoutId: string } }).data
+      .workoutId;
+    // botMsgId for w1 was 101
+
+    const w2Res = await postWebhook(
+      app,
+      makeTextUpdate({
+        update_id: 8102,
+        message: {
+          message_id: 20,
+          from: { id: ALLOWED_USER_ID },
+          chat: { id: 9001, type: "private" },
+          date: 1700000000,
+          text: "legs day",
+        },
+      }),
+    );
+    const w2Id = ((await w2Res.json()) as { data: { workoutId: string } }).data
+      .workoutId;
+
+    // Reply to w1's confirmation (bot message 101) to update w1, not w2.
+    const updateRes = await postWebhook(
+      app,
+      makeTextUpdate({
+        update_id: 8103,
+        message: {
+          message_id: 21,
+          from: { id: ALLOWED_USER_ID },
+          chat: { id: 9001, type: "private" },
+          date: 1700000000,
+          text: "actually bench was 45kg",
+          reply_to_message: { message_id: 101 },
+        },
+      }),
+    );
+    expect(await updateRes.json()).toEqual({
+      data: { status: "updated", workoutId: w1Id },
+    });
+    const w1After = await workoutsRepository(env.DB).getById(w1Id);
+    expect(w1After?.workoutType).toBe("chest");
+    expect(w1After?.exercises[0]?.sets[0]?.weight).toBe(45);
+
+    // Reply to w1's original message (message 10) to delete w1, leaving w2 intact.
+    const delRes = await postWebhook(
+      app,
+      makeTextUpdate({
+        update_id: 8104,
+        message: {
+          message_id: 22,
+          from: { id: ALLOWED_USER_ID },
+          chat: { id: 9001, type: "private" },
+          date: 1700000000,
+          text: "delete that",
+          reply_to_message: { message_id: 10 },
+        },
+      }),
+    );
+    expect(await delRes.json()).toEqual({
+      data: { status: "deleted", workoutId: w1Id },
+    });
+    expect(await workoutsRepository(env.DB).getById(w1Id)).toBeNull();
+    expect(await workoutsRepository(env.DB).getById(w2Id)).not.toBeNull();
+  });
+
+  it("combines pending clarification context with the user's follow-up reply", async () => {
+    const queue: WorkoutExtractionResult[] = [
+      {
+        status: "needs_clarification",
+        confidence: 0.4,
+        workout: null,
+        clarificationQuestion: "How many reps did you do?",
+      },
+      defaultExtraction,
+    ];
+    const { app, extract } = createFakeTelegram(async () => queue.shift()!);
+
+    const first = await postWebhook(
+      app,
+      makeTextUpdate({
+        update_id: 8201,
+        message: {
+          message_id: 30,
+          from: { id: ALLOWED_USER_ID },
+          chat: { id: 9001, type: "private" },
+          date: 1700000000,
+          text: "bench 40kg",
+        },
+      }),
+    );
+    expect(await first.json()).toEqual({
+      data: { status: "clarification_needed" },
+    });
+
+    const followup = await postWebhook(
+      app,
+      makeTextUpdate({
+        update_id: 8202,
+        message: {
+          message_id: 31,
+          from: { id: ALLOWED_USER_ID },
+          chat: { id: 9001, type: "private" },
+          date: 1700000000,
+          text: "2 sets of 10",
+        },
+      }),
+    );
+    expect(followup.status).toBe(200);
+    const body = (await followup.json()) as {
+      data: { status: string; workoutId: string };
+    };
+    expect(body.data.status).toBe("saved");
+
+    expect(extract).toHaveBeenNthCalledWith(2, {
+      messageText: "Original message: bench 40kg\nUser clarification: 2 sets of 10",
+      messageDate: "2023-11-14",
+      targetWorkout: null,
+    });
   });
 });
 

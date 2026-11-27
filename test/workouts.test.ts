@@ -200,3 +200,57 @@ describe("workoutsRepository.deleteById", () => {
     expect(await repo.deleteById(crypto.randomUUID())).toBe(false);
   });
 });
+
+describe("workoutsRepository.appendExercises and replaceById", () => {
+  it("appends sets to an existing exercise and adds new exercises", async () => {
+    const workout = await repo.create({
+      workoutDate: "2026-11-27",
+      workoutType: "push",
+      exercises: [
+        {
+          name: "Bench Press",
+          sets: [{ reps: 10, weight: 40, weightUnit: "kg" }],
+        },
+      ],
+    });
+
+    const updated = await repo.appendExercises(workout.id, [
+      {
+        name: "bench press",
+        sets: [{ reps: 8, weight: 45, weightUnit: "kg" }],
+      },
+      {
+        name: "Lateral Raise",
+        sets: [{ reps: 15, weight: 10, weightUnit: "kg" }],
+      },
+    ]);
+
+    expect(updated?.exercises).toHaveLength(2);
+    expect(updated?.exercises[0]?.sets.map((s) => [s.setNumber, s.weight])).toEqual([
+      [1, 40],
+      [2, 45],
+    ]);
+    expect(updated?.exercises[1]?.canonicalName).toBe("Lateral Raise");
+    expect(updated?.exercises[1]?.position).toBe(1);
+  });
+
+  it("replaces workout fields and exercises atomically", async () => {
+    const workout = await repo.create(sample);
+    const replaced = await repo.replaceById(workout.id, {
+      workoutType: "upper",
+      notes: "corrected",
+      exercises: [
+        {
+          name: "Bench Press",
+          sets: [{ reps: 10, weight: 45, weightUnit: "kg" }],
+        },
+      ],
+    });
+
+    expect(replaced?.workoutType).toBe("upper");
+    expect(replaced?.notes).toBe("corrected");
+    expect(replaced?.exercises).toHaveLength(1);
+    expect(replaced?.exercises[0]?.sets[0]?.weight).toBe(45);
+    expect(await repo.replaceById(crypto.randomUUID(), { workoutType: "push" })).toBeNull();
+  });
+});

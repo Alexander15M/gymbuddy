@@ -7,6 +7,9 @@ interface InboxMessageRow {
   id: string;
   telegram_update_id: number;
   message_id: number;
+  chat_id: number | null;
+  bot_message_id: number | null;
+  workout_id: string | null;
   status: InboxMessageStatus;
   created_at: string;
   expires_at: string;
@@ -26,8 +29,14 @@ function toInboxMessage(row: InboxMessageRow): InboxMessage {
 export interface TryCreateInboxInput {
   telegramUpdateId: number;
   messageId: number;
+  chatId?: number;
   now?: Date;
   retentionDays?: number;
+}
+
+export interface MarkProcessedLink {
+  botMessageId?: number | null;
+  workoutId?: string | null;
 }
 
 export type TryCreateInboxResult =
@@ -35,13 +44,6 @@ export type TryCreateInboxResult =
   | { inserted: false };
 
 export function inboxRepository(db: D1Database) {
-  async function setStatus(id: string, status: InboxMessageStatus): Promise<void> {
-    await db
-      .prepare("UPDATE inbox_messages SET status = ? WHERE id = ?")
-      .bind(status, id)
-      .run();
-  }
-
   return {
     async tryCreate(input: TryCreateInboxInput): Promise<TryCreateInboxResult> {
       const id = crypto.randomUUID();
@@ -55,11 +57,18 @@ export function inboxRepository(db: D1Database) {
       const result = await db
         .prepare(
           `INSERT INTO inbox_messages
-             (id, telegram_update_id, message_id, status, created_at, expires_at)
-           VALUES (?, ?, ?, 'processing', ?, ?)
+             (id, telegram_update_id, message_id, chat_id, status, created_at, expires_at)
+           VALUES (?, ?, ?, ?, 'processing', ?, ?)
            ON CONFLICT (telegram_update_id) DO NOTHING`,
         )
-        .bind(id, input.telegramUpdateId, input.messageId, createdAt, expiresAt)
+        .bind(
+          id,
+          input.telegramUpdateId,
+          input.messageId,
+          input.chatId ?? null,
+          createdAt,
+          expiresAt,
+        )
         .run();
 
       if (result.meta.changes === 0) {
@@ -79,12 +88,42 @@ export function inboxRepository(db: D1Database) {
       };
     },
 
-    markProcessed(id: string): Promise<void> {
-      return setStatus(id, "processed");
+    async markProcessed(id: string, link?: MarkProcessedLink): Promise<void> {
+      await db
+        .prepare(
+          `UPDATE inbox_messages
+           SET status = 'processed',
+               bot_message_id = COALESCE(?, bot_message_id),
+               workout_id = COALESCE(?, workout_id)
+           WHERE id = ?`,
+        )
+        .bind(link?.botMessageId ?? null, link?.workoutId ?? null, id)
+        .run();
     },
 
-    markFailed(id: string): Promise<void> {
-      return setStatus(id, "failed");
+    async markFailed(id: string): Promise<void> {
+      await db
+        .prepare("UPDATE inbox_messages SET status = 'failed' WHERE id = ?")
+        .bind(id)
+        .run();
+    },
+
+    async findWorkoutIdByMessage(
+      chatId: number,
+      messageId: number,
+    ): Promise<string | null> {
+      const row = await db
+        .prepare(
+          `SELECT workout_id FROM inbox_messages
+           WHERE chat_id = ?
+             AND (bot_message_id = ? OR message_id = ?)
+             AND workout_id IS NOT NULL
+           ORDER BY created_at DESC
+           LIMIT 1`,
+        )
+        .bind(chatId, messageId, messageId)
+        .first<{ workout_id: string }>();
+      return row?.workout_id ?? null;
     },
 
     async getByUpdateId(telegramUpdateId: number): Promise<InboxMessage | null> {

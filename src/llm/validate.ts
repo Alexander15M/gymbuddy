@@ -58,6 +58,10 @@ const extractedWorkoutSchema = z.object({
 
 export const extractionResultSchema = z.object({
   status: z.enum(["extracted", "needs_clarification", "not_a_workout"]),
+  action: z
+    .enum(["create", "append", "update", "delete"])
+    .optional()
+    .default("create"),
   confidence: z.number().min(0).max(1),
   workout: extractedWorkoutSchema.nullable().optional().transform((v) => v ?? null),
   clarificationQuestion: nullableText(500),

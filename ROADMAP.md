@@ -11,13 +11,13 @@ Working plan for Gym Agent. Stages are built in order; each one is finished, tes
 | 2 | REST API, API-key auth, CRUD, validation | Done |
 | 3 | Telegram bot, webhook, idempotency, allowlist | Done |
 | 4 | LLM extraction, structured output, Zod validation | Done |
-| 5 | Workout management, corrections, clarification | Not started |
+| 5 | Workout management, corrections, clarification | Done |
 | 6 | Historical queries and analytics | Not started |
 | 7 | Reliability, monitoring, retention, docs | Not started |
 
 ## Current open items
 
-None. Next: Stage 5 (Workout management, corrections, clarification).
+None. Next: Stage 6 (Historical queries and analytics).
 
 ## Stage 0 — Project initialization
 
@@ -94,7 +94,16 @@ Acceptance: unit tests for Zod validation and OpenRouter client (`test/extractio
 
 ## Stage 5 — Workout management
 
-Planned: append exercises/sets, correct saved data, delete records, group multiple messages into one workout, confirm persistence, clarification flows. Never merge distinct workouts by date alone.
+Objective: append exercises/sets, correct saved data, delete records, group multi-message sessions, and handle clarification follow-ups without merging distinct workouts by date alone.
+
+Decisions:
+- Migration `0002_stage5_management.sql` adds `chat_id`, `bot_message_id`, and `workout_id` to `inbox_messages`, plus `telegram_sessions` (`last_workout_id` and pending clarification state).
+- Extraction prompt (`v2`) and schema support `action`: `create` (default), `append`, `update`, `delete`.
+- Telegram reply-to-message resolves the exact `workout_id` from `inbox_messages`; otherwise falls back to `telegram_sessions.last_workout_id` only for explicit `append`/`update`/`delete` intents.
+- Standalone `create` messages always create a new workout row (never merged by date alone).
+- Clarification follow-ups combine the pending message text with the user's reply and clear pending state once resolved.
+
+Acceptance: repository tests for `appendExercises` and `replaceById` (`test/workouts.test.ts`), plus webhook tests for append, reply-targeted update/delete, non-merging creates on the same date, and clarification follow-up (`test/telegram.test.ts`). Met locally.
 
 ## Stage 6 — Historical intelligence
 

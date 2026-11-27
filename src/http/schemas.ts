@@ -83,6 +83,11 @@ const telegramMessageSchema = z.object({
   chat: telegramChatSchema,
   date: z.number().int().optional(),
   text: z.string().optional(),
+  reply_to_message: z
+    .object({
+      message_id: z.number().int(),
+    })
+    .optional(),
 });
 
 const telegramSenderOnlySchema = z.object({

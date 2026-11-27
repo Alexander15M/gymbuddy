@@ -50,6 +50,10 @@ export interface UpdateWorkoutInput {
   notes?: string | null;
 }
 
+export interface ReplaceWorkoutInput extends UpdateWorkoutInput {
+  exercises?: WorkoutExerciseInput[];
+}
+
 function toWorkoutSet(row: WorkoutSetRow): WorkoutSet {
   return {
     id: row.id,
@@ -160,6 +164,95 @@ export function workoutsRepository(db: D1Database) {
     return hydrate(workout, exerciseResult.results, setResult.results);
   }
 
+  async function buildExerciseStatements(
+    workoutId: string,
+    exercises: WorkoutExerciseInput[],
+    now: string,
+    startPosition = 0,
+  ): Promise<D1PreparedStatement[]> {
+    const normalized: WorkoutExerciseInput[] = exercises.map((exercise) => {
+      const name = exercise.name.trim();
+      if (!name) throw new Error("exercise name must not be empty");
+      return { ...exercise, name };
+    });
+
+    const statements: D1PreparedStatement[] = [];
+    const uniqueNames = [...new Set(normalized.map((e) => e.name))];
+    const knownKeys = new Set<string>();
+
+    for (const nameChunk of chunk(uniqueNames, IN_CHUNK_SIZE)) {
+      const existing = await db
+        .prepare(
+          `SELECT canonical_name FROM exercises
+           WHERE canonical_name COLLATE NOCASE IN (${placeholders(nameChunk.length)})`,
+        )
+        .bind(...nameChunk)
+        .all<{ canonical_name: string }>();
+
+      for (const row of existing.results) {
+        knownKeys.add(row.canonical_name.toLowerCase());
+      }
+    }
+
+    for (const exercise of normalized) {
+      const key = exercise.name.toLowerCase();
+      if (knownKeys.has(key)) continue;
+
+      knownKeys.add(key);
+      statements.push(
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO exercises (id, canonical_name, muscle_group, equipment, created_at)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            crypto.randomUUID(),
+            exercise.name,
+            exercise.muscleGroup ?? null,
+            exercise.equipment ?? null,
+            now,
+          ),
+      );
+    }
+
+    normalized.forEach((exercise, offset) => {
+      const workoutExerciseId = crypto.randomUUID();
+      const position = startPosition + offset;
+
+      // Subquery resolves the surviving exercise row even if a concurrent request inserted it first.
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO workout_exercises (id, workout_id, exercise_id, position)
+             VALUES (?, ?, (SELECT id FROM exercises WHERE canonical_name = ? COLLATE NOCASE), ?)`,
+          )
+          .bind(workoutExerciseId, workoutId, exercise.name, position),
+      );
+
+      exercise.sets.forEach((set, index) => {
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO workout_sets
+                 (id, workout_exercise_id, set_number, reps, weight, weight_unit, notes)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              crypto.randomUUID(),
+              workoutExerciseId,
+              index + 1,
+              set.reps ?? null,
+              set.weight ?? null,
+              set.weightUnit ?? null,
+              set.notes ?? null,
+            ),
+        );
+      });
+    });
+
+    return statements;
+  }
+
   return {
     getById,
 
@@ -168,13 +261,13 @@ export function workoutsRepository(db: D1Database) {
       const now = new Date().toISOString();
       const source: WorkoutSource = input.source ?? "api";
 
-      const normalized: WorkoutExerciseInput[] = input.exercises.map((exercise) => {
-        const name = exercise.name.trim();
-        if (!name) throw new Error("exercise name must not be empty");
-        return { ...exercise, name };
-      });
+      const exerciseStatements = await buildExerciseStatements(
+        id,
+        input.exercises,
+        now,
+      );
 
-      const statements: D1PreparedStatement[] = [
+      await db.batch([
         db
           .prepare(
             `INSERT INTO workouts (id, workout_date, workout_type, notes, source, created_at, updated_at)
@@ -189,86 +282,129 @@ export function workoutsRepository(db: D1Database) {
             now,
             now,
           ),
-      ];
-
-      // Reuse existing canonical exercises (case-insensitive), create the rest.
-      const uniqueNames = [...new Set(normalized.map((e) => e.name))];
-      const knownKeys = new Set<string>();
-
-      for (const nameChunk of chunk(uniqueNames, IN_CHUNK_SIZE)) {
-        const existing = await db
-          .prepare(
-            `SELECT canonical_name FROM exercises
-             WHERE canonical_name COLLATE NOCASE IN (${placeholders(nameChunk.length)})`,
-          )
-          .bind(...nameChunk)
-          .all<{ canonical_name: string }>();
-
-        for (const row of existing.results) {
-          knownKeys.add(row.canonical_name.toLowerCase());
-        }
-      }
-
-      for (const exercise of normalized) {
-        const key = exercise.name.toLowerCase();
-        if (knownKeys.has(key)) continue;
-
-        knownKeys.add(key);
-        statements.push(
-          db
-            .prepare(
-              `INSERT OR IGNORE INTO exercises (id, canonical_name, muscle_group, equipment, created_at)
-               VALUES (?, ?, ?, ?, ?)`,
-            )
-            .bind(
-              crypto.randomUUID(),
-              exercise.name,
-              exercise.muscleGroup ?? null,
-              exercise.equipment ?? null,
-              now,
-            ),
-        );
-      }
-
-      normalized.forEach((exercise, position) => {
-        const workoutExerciseId = crypto.randomUUID();
-
-        // Subquery resolves the surviving exercise row even if a concurrent request inserted it first.
-        statements.push(
-          db
-            .prepare(
-              `INSERT INTO workout_exercises (id, workout_id, exercise_id, position)
-               VALUES (?, ?, (SELECT id FROM exercises WHERE canonical_name = ? COLLATE NOCASE), ?)`,
-            )
-            .bind(workoutExerciseId, id, exercise.name, position),
-        );
-
-        exercise.sets.forEach((set, index) => {
-          statements.push(
-            db
-              .prepare(
-                `INSERT INTO workout_sets
-                   (id, workout_exercise_id, set_number, reps, weight, weight_unit, notes)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-              )
-              .bind(
-                crypto.randomUUID(),
-                workoutExerciseId,
-                index + 1,
-                set.reps ?? null,
-                set.weight ?? null,
-                set.weightUnit ?? null,
-                set.notes ?? null,
-              ),
-          );
-        });
-      });
-
-      await db.batch(statements);
+        ...exerciseStatements,
+      ]);
 
       const created = await getById(id);
       if (!created) throw new Error("workout disappeared after insert");
       return created;
+    },
+
+    async appendExercises(
+      id: string,
+      exercises: WorkoutExerciseInput[],
+    ): Promise<Workout | null> {
+      const existing = await getById(id);
+      if (!existing) return null;
+
+      const now = new Date().toISOString();
+      const byName = new Map(
+        existing.exercises.map((ex) => [ex.canonicalName.toLowerCase(), ex]),
+      );
+      const nextSetNumberByExercise = new Map(
+        existing.exercises.map((ex) => [
+          ex.id,
+          ex.sets.reduce((max, s) => Math.max(max, s.setNumber), 0) + 1,
+        ]),
+      );
+
+      const statements: D1PreparedStatement[] = [
+        db
+          .prepare("UPDATE workouts SET updated_at = ? WHERE id = ?")
+          .bind(now, id),
+      ];
+      const newExercises: WorkoutExerciseInput[] = [];
+
+      for (const exercise of exercises) {
+        const name = exercise.name.trim();
+        if (!name) throw new Error("exercise name must not be empty");
+        const matched = byName.get(name.toLowerCase());
+        if (matched) {
+          let nextSetNumber = nextSetNumberByExercise.get(matched.id) ?? 1;
+          for (const set of exercise.sets) {
+            statements.push(
+              db
+                .prepare(
+                  `INSERT INTO workout_sets
+                     (id, workout_exercise_id, set_number, reps, weight, weight_unit, notes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                )
+                .bind(
+                  crypto.randomUUID(),
+                  matched.id,
+                  nextSetNumber++,
+                  set.reps ?? null,
+                  set.weight ?? null,
+                  set.weightUnit ?? null,
+                  set.notes ?? null,
+                ),
+            );
+          }
+          nextSetNumberByExercise.set(matched.id, nextSetNumber);
+        } else {
+          newExercises.push({ ...exercise, name });
+        }
+      }
+
+      if (newExercises.length > 0) {
+        const startPosition =
+          existing.exercises.reduce((max, ex) => Math.max(max, ex.position), -1) +
+          1;
+        statements.push(
+          ...(await buildExerciseStatements(id, newExercises, now, startPosition)),
+        );
+      }
+
+      await db.batch(statements);
+      return getById(id);
+    },
+
+    async replaceById(
+      id: string,
+      patch: ReplaceWorkoutInput,
+    ): Promise<Workout | null> {
+      const existing = await db
+        .prepare("SELECT id FROM workouts WHERE id = ?")
+        .bind(id)
+        .first<{ id: string }>();
+      if (!existing) return null;
+
+      const now = new Date().toISOString();
+      const assignments: string[] = [];
+      const params: (string | null)[] = [];
+
+      if (patch.workoutDate !== undefined) {
+        assignments.push("workout_date = ?");
+        params.push(patch.workoutDate);
+      }
+      if (patch.workoutType !== undefined) {
+        assignments.push("workout_type = ?");
+        params.push(patch.workoutType);
+      }
+      if (patch.notes !== undefined) {
+        assignments.push("notes = ?");
+        params.push(patch.notes);
+      }
+      assignments.push("updated_at = ?");
+      params.push(now, id);
+
+      const statements: D1PreparedStatement[] = [
+        db
+          .prepare(`UPDATE workouts SET ${assignments.join(", ")} WHERE id = ?`)
+          .bind(...params),
+      ];
+
+      if (patch.exercises !== undefined) {
+        statements.push(
+          db.prepare("DELETE FROM workout_exercises WHERE workout_id = ?").bind(id),
+        );
+        statements.push(
+          ...(await buildExerciseStatements(id, patch.exercises, now)),
+        );
+      }
+
+      await db.batch(statements);
+      return getById(id);
     },
 
     async list(options: ListWorkoutsOptions): Promise<Page<Workout>> {

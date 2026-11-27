@@ -1,10 +1,20 @@
+export interface SendMessageResult {
+  messageId: number | null;
+}
+
 export interface TelegramClient {
-  sendMessage(chatId: number, text: string, replyToMessageId?: number): Promise<void>;
+  sendMessage(
+    chatId: number,
+    text: string,
+    replyToMessageId?: number,
+  ): Promise<SendMessageResult | void>;
 }
 
 interface TelegramApiResponse {
   ok: boolean;
-  description?: string;
+  result?: {
+    message_id?: number;
+  };
 }
 
 /** Minimal Workers-native Telegram Bot API client. */
@@ -17,7 +27,7 @@ export function createTelegramClient(
       chatId: number,
       text: string,
       replyToMessageId?: number,
-    ): Promise<void> {
+    ): Promise<SendMessageResult> {
       const payload: Record<string, unknown> = {
         chat_id: chatId,
         text,
@@ -43,6 +53,8 @@ export function createTelegramClient(
       if (!body.ok) {
         throw new Error("Telegram sendMessage returned ok=false");
       }
+
+      return { messageId: body.result?.message_id ?? null };
     },
   };
 }
