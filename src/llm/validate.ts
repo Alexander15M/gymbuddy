@@ -3,11 +3,33 @@ import type { WorkoutExtractionResult } from "../domain/extraction";
 
 export const MIN_EXTRACTION_CONFIDENCE = 0.6;
 
+function nullableText(max: number) {
+  return z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((val) => {
+      if (typeof val !== "string") return null;
+      const trimmed = val.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    })
+    .pipe(z.string().max(max).nullable());
+}
+
+const nullableDate = z
+  .union([z.string(), z.null()])
+  .optional()
+  .transform((val) => {
+    if (typeof val !== "string") return null;
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  })
+  .pipe(z.iso.date().nullable());
+
 const extractedSetSchema = z.object({
-  reps: z.number().int().min(0).max(100_000).nullable(),
-  weight: z.number().min(0).max(1_000_000).nullable(),
-  weightUnit: z.enum(["kg", "lb"]).nullable(),
-  notes: z.string().trim().min(1).max(500).nullable(),
+  reps: z.number().int().min(0).max(100_000).nullable().optional().transform((v) => v ?? null),
+  weight: z.number().min(0).max(1_000_000).nullable().optional().transform((v) => v ?? null),
+  weightUnit: z.enum(["kg", "lb"]).nullable().optional().transform((v) => v ?? null),
+  notes: nullableText(500),
 });
 
 const normalizedSetSchema = extractedSetSchema.superRefine((set, ctx) => {
@@ -22,23 +44,23 @@ const normalizedSetSchema = extractedSetSchema.superRefine((set, ctx) => {
 
 const extractedExerciseSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  muscleGroup: z.string().trim().min(1).max(100).nullable(),
-  equipment: z.string().trim().min(1).max(100).nullable(),
+  muscleGroup: nullableText(100),
+  equipment: nullableText(100),
   sets: z.array(normalizedSetSchema).max(100),
 });
 
 const extractedWorkoutSchema = z.object({
-  workoutDate: z.iso.date().nullable(),
-  workoutType: z.string().trim().min(1).max(100).nullable(),
-  notes: z.string().trim().min(1).max(2000).nullable(),
+  workoutDate: nullableDate,
+  workoutType: nullableText(100),
+  notes: nullableText(2000),
   exercises: z.array(extractedExerciseSchema).max(50),
 });
 
 export const extractionResultSchema = z.object({
   status: z.enum(["extracted", "needs_clarification", "not_a_workout"]),
   confidence: z.number().min(0).max(1),
-  workout: extractedWorkoutSchema.nullable(),
-  clarificationQuestion: z.string().trim().min(1).max(500).nullable(),
+  workout: extractedWorkoutSchema.nullable().optional().transform((v) => v ?? null),
+  clarificationQuestion: nullableText(500),
 });
 
 function stripMarkdownCodeFence(raw: string): string {

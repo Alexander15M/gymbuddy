@@ -127,9 +127,11 @@ export function createTelegramRoutes(
 
     const client = clientFactory(botToken);
     const text = message.text?.trim();
+    let stage: "extraction" | "persistence" | "telegram_reply" = "extraction";
 
     try {
       if (!text) {
+        stage = "telegram_reply";
         await client.sendMessage(
           message.chat.id,
           UNSUPPORTED_MESSAGE_REPLY,
@@ -156,6 +158,7 @@ export function createTelegramRoutes(
         extraction.workout !== null &&
         extraction.workout.exercises.length > 0
       ) {
+        stage = "persistence";
         const saved = await workoutsRepository(c.env.DB).create({
           workoutDate: extraction.workout.workoutDate ?? messageDate,
           workoutType: extraction.workout.workoutType ?? "general",
@@ -164,6 +167,7 @@ export function createTelegramRoutes(
           exercises: extraction.workout.exercises,
         });
 
+        stage = "telegram_reply";
         await client.sendMessage(
           message.chat.id,
           formatSavedWorkoutReply(saved),
@@ -173,6 +177,7 @@ export function createTelegramRoutes(
         return ok(c, { status: "saved", workoutId: saved.id });
       }
 
+      stage = "telegram_reply";
       if (extraction.status === "not_a_workout") {
         await client.sendMessage(
           message.chat.id,
@@ -189,6 +194,23 @@ export function createTelegramRoutes(
       await inbox.markProcessed(created.record.id);
       return ok(c, { status: "clarification_needed" });
     } catch (err) {
+      const name = err instanceof Error ? err.name : "UnknownError";
+      const detail =
+        err instanceof Error &&
+        /^(OpenRouter request failed|OpenRouter returned|Telegram sendMessage)/.test(
+          err.message,
+        )
+          ? err.message
+          : undefined;
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "telegram_webhook_failed",
+          stage,
+          name,
+          ...(detail ? { detail } : {}),
+        }),
+      );
       await inbox.markFailed(created.record.id).catch(() => {});
       throw err;
     }

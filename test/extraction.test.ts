@@ -38,6 +38,35 @@ describe("parseExtractionResult", () => {
     expect(parsed.workout?.exercises[0]?.sets[0]?.notes).toBe("each hand");
   });
 
+  it("coerces empty strings and omitted nullable fields to null", () => {
+    const parsed = parseExtractionResult(
+      JSON.stringify({
+        status: "extracted",
+        confidence: 0.9,
+        workout: {
+          workoutDate: "",
+          workoutType: "push",
+          notes: "   ",
+          exercises: [
+            {
+              name: "Bench Press",
+              muscleGroup: "",
+              sets: [{ reps: 10, weight: 40, weightUnit: "kg", notes: "" }],
+            },
+          ],
+        },
+        clarificationQuestion: "",
+      }),
+    );
+
+    expect(parsed.clarificationQuestion).toBeNull();
+    expect(parsed.workout?.workoutDate).toBeNull();
+    expect(parsed.workout?.notes).toBeNull();
+    expect(parsed.workout?.exercises[0]?.muscleGroup).toBeNull();
+    expect(parsed.workout?.exercises[0]?.equipment).toBeNull();
+    expect(parsed.workout?.exercises[0]?.sets[0]?.notes).toBeNull();
+  });
+
   it("rejects weightUnit without weight", () => {
     const bad = {
       ...samplePayload,
