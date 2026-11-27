@@ -133,6 +133,14 @@ export function inboxRepository(db: D1Database) {
         .first<InboxMessageRow>();
       return row ? toInboxMessage(row) : null;
     },
+
+    async deleteExpired(now: Date = new Date()): Promise<number> {
+      const result = await db
+        .prepare("DELETE FROM inbox_messages WHERE expires_at <= ?")
+        .bind(now.toISOString())
+        .run();
+      return result.meta.changes;
+    },
   };
 }
 

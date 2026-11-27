@@ -47,11 +47,11 @@ function extractSenderId(update: TelegramUpdateBody): number | undefined {
 
 function formatSet(set: WorkoutSet): string {
   const reps = set.reps !== null ? `${set.reps}` : "?";
-  if (set.weight !== null) {
-    const unit = set.weightUnit ? ` ${set.weightUnit}` : "";
-    return `${reps}x${set.weight}${unit}`;
-  }
-  return `${reps} reps`;
+  const base =
+    set.weight !== null
+      ? `${reps}x${set.weight}${set.weightUnit ? ` ${set.weightUnit}` : ""}`
+      : `${reps} reps`;
+  return set.notes ? `${base} (${set.notes})` : base;
 }
 
 function formatWorkoutReply(verb: "Saved" | "Updated", workout: Workout): string {

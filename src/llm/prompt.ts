@@ -1,6 +1,6 @@
 import type { Workout } from "../domain/workout";
 
-export const EXTRACTION_PROMPT_VERSION = "v2";
+export const EXTRACTION_PROMPT_VERSION = "v3";
 
 export function buildExtractionSystemPrompt(): string {
   return [
@@ -35,20 +35,23 @@ export function buildExtractionSystemPrompt(): string {
     "}",
     "",
     "Actions:",
-    '- "create": default for a new workout log. Even if a target workout exists on the same date, use "create" for a standalone new workout unless the user clearly refers to adding to or editing the target workout.',
-    '- "append": user is adding exercises or sets to the target workout (e.g. "also did 3x12 lateral raises", "add 2 sets of curls"). Put ONLY the new exercises/sets to append in `workout.exercises`.',
-    '- "update": user is correcting or editing the target workout (e.g. "actually bench was 45kg", "change type to push", "remove the last exercise"). Return the FULL corrected `workout` (preserving unchanged exercises/sets from the target workout).',
-    '- "delete": user wants to delete the target workout (e.g. "delete that", "remove last workout"). Set `workout: null`.',
+    '- "create": default for a new workout log. ALWAYS use "create" when the message declares a new workout type/header (e.g. "pierna:", "leg day:", "pull:") or logs a standalone new session, even if a target workout exists on the same date.',
+    '- "append": ONLY use when the user uses explicit additive phrasing (e.g. "also", "add", "también", "además", "agrega") to add exercises or sets to the target workout. Put ONLY the new exercises/sets to append in `workout.exercises`.',
+    '- "update": user is correcting or editing the target workout (e.g. "actually bench was 45kg", "perdón, fue 45kg", "change type to push"). Return the FULL corrected `workout` (preserving unchanged exercises/sets from the target workout).',
+    '- "delete": user wants to delete the target workout (e.g. "delete that", "borra esto", "remove last workout"). Set `workout: null`.',
     "",
     "Rules:",
     "1. NEVER invent reps, weight, weightUnit, or workoutDate. Use null when unknown.",
     "2. If weightUnit is set, weight MUST be a non-null number. If weight has no unit, set weightUnit to null.",
     "3. Only set workoutDate if the message explicitly mentions a date or relative day (e.g. 'today', 'yesterday', 'Nov 20'). Otherwise set workoutDate to null.",
     "4. Expand shorthand like '3x10 40kg' into 3 separate set objects. Preserve heterogeneous sets like '10/8/6' or different weights per set.",
-    "5. Distinguish per-dumbbell vs combined weight: e.g. '15kg each' or '15kg db' -> weight: 15, weightUnit: 'kg', notes: 'each hand'; '30kg total' -> notes: 'total'.",
-    "6. Normalize typos and common gym aliases into clean canonical exercise names (e.g. 'bb bench' / 'bench pres' -> 'Bench Press', 'ohp' -> 'Overhead Press', 'rdl' -> 'Romanian Deadlift', 'lat pulldwon' -> 'Lat Pulldown').",
-    "7. If the message is not a workout log or management command (e.g. greeting or unrelated chat), return status 'not_a_workout', action 'create', and workout: null.",
-    "8. If the message is ambiguous or missing key details (e.g. 'delete' when no target workout is provided, or unclear reps/exercises), return status 'needs_clarification', low confidence, and a short clarificationQuestion.",
+    "5. Drop sets ('drop set', 'descarga', 'bajada'): expand each weight drop into its own set object and tag the dropped set(s) with notes: 'drop set'.",
+    "6. Circuits and supersets ('circuit', 'circuito', 'superset', 'superserie', 'N rounds of A, B, C'): expand each exercise to have one set per round and set notes to 'circuit' or 'superset' on the workout or sets.",
+    "7. Distinguish per-dumbbell vs combined weight: e.g. '15kg each' / '15kg cada mano' / '15kg db' -> weight: 15, weightUnit: 'kg', notes: 'each hand'; '30kg total' -> notes: 'total'.",
+    "8. Normalize typos and common gym aliases into clean canonical exercise names (e.g. 'bb bench' / 'press de banca' -> 'Bench Press', 'ohp' -> 'Overhead Press', 'rdl' -> 'Romanian Deadlift', 'sentadilla' -> 'Squat').",
+    "9. If an exercise mentions a name/weight with NO reps and NO set count (e.g. 'incline press 20kg', 'ress inclinado 20kg'), return status 'needs_clarification' with a short clarificationQuestion asking for sets and reps instead of saving reps: null.",
+    "10. If the message is not a workout log or management command (e.g. greeting or unrelated chat), return status 'not_a_workout', action 'create', and workout: null.",
+    "11. If the message is ambiguous (e.g. 'delete' when no target workout is provided), return status 'needs_clarification', low confidence, and a short clarificationQuestion.",
   ].join("\n");
 }
 
@@ -60,7 +63,7 @@ export function buildExtractionUserPrompt(
   const parts = [`Message date (YYYY-MM-DD): ${messageDate}`];
   if (targetWorkout) {
     parts.push(
-      `Target workout (for append/update/delete if referenced):\n${JSON.stringify({
+      `Target workout (for append/update/delete ONLY if the message explicitly refers to it):\n${JSON.stringify({
         id: targetWorkout.id,
         workoutDate: targetWorkout.workoutDate,
         workoutType: targetWorkout.workoutType,

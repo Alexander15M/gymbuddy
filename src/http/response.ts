@@ -1,6 +1,17 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
+export type ErrorCode =
+  | "validation_error"
+  | "invalid_json"
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "method_not_allowed"
+  | "rate_limited"
+  | "server_misconfigured"
+  | "internal_error";
+
 interface ErrorDetail {
   path: string;
   message: string;
@@ -15,7 +26,7 @@ export function ok<T>(c: Context, data: T, status: ContentfulStatusCode = 200) {
 export function fail(
   c: Context,
   status: ContentfulStatusCode,
-  code: string,
+  code: ErrorCode,
   message: string,
   details?: ErrorDetail[],
 ) {

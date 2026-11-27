@@ -13,7 +13,7 @@ Working plan for Gym Agent. Stages are built in order; each one is finished, tes
 | 4 | LLM extraction, structured output, Zod validation | Done |
 | 5 | Workout management, corrections, clarification | Done |
 | 6 | Historical queries and analytics | Not started |
-| 7 | Reliability, monitoring, retention, docs | Not started |
+| 7 | Reliability, monitoring, retention, docs | Done |
 
 ## Current open items
 
@@ -111,7 +111,15 @@ Planned: deterministic SQL for aggregates (last session, heaviest lift, weekly s
 
 ## Stage 7 — Reliability and operations
 
-Planned: rate limiting, retention cleanup for `inbox_messages`, structured logging and error taxonomy, backup/export strategy, deployment and monitoring runbook, final documentation pass.
+Objective: production hardening within Cloudflare free-tier constraints.
+
+Decisions:
+- Per-isolate fixed-window rate limiting (`src/http/middleware/rateLimit.ts`): 120 req/min on private API routes, 60 req/min on `/telegram/webhook`, health unrestricted; returns `429 rate_limited` with `Retry-After`.
+- Retention cleanup for `inbox_messages` via `inboxRepository.deleteExpired()` and a daily Cloudflare Cron Trigger (`0 3 * * *` in `wrangler.jsonc`) wired to `scheduled()` in `src/index.ts`.
+- Structured JSON request logging (`src/http/middleware/logging.ts`) with `X-Request-Id` header and typed `ErrorCode` taxonomy in `src/http/response.ts` (never logs headers, query strings, secrets, or bodies).
+- Operational runbook (`RUNBOOK.md`) covering deployment, `wrangler tail`/Observability logs, error taxonomy, D1 `wrangler d1 export` backups, and secret rotation.
+
+Acceptance: tests for `deleteExpired`, `X-Request-Id`, `429 rate_limited` + window reset, and `scheduled()` retention cleanup (`test/inbox.test.ts`, `test/operations.test.ts`). Met locally.
 
 ## Standing constraints
 

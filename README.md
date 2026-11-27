@@ -61,7 +61,7 @@ Every route except `/api/v1/health` requires the header `X-API-Key: <API_KEY>`. 
 
 Success: `{ "data": ... }`. Errors: `{ "error": { "code", "message", "details?" } }`, where `details` is an optional list of `{ "path", "message" }`.
 
-Error codes: `validation_error` (400), `invalid_json` (400), `unauthorized` (401), `forbidden` (403), `not_found` (404), `method_not_allowed` (405), `server_misconfigured` (500), `internal_error` (500).
+Error codes: `validation_error` (400), `invalid_json` (400), `unauthorized` (401), `forbidden` (403), `not_found` (404), `method_not_allowed` (405), `rate_limited` (429), `server_misconfigured` (500), `internal_error` (500). Every response includes an `X-Request-Id` header.
 
 ### Endpoints
 
@@ -246,16 +246,20 @@ pnpm wrangler secret put OPENROUTER_API_KEY
 
 Never commit secrets.
 
+## Operations & Runbook
+
+Deployment, monitoring logs, error taxonomy, rate limits, daily 7-day `inbox_messages` retention cron (`0 3 * * *`), D1 backup/export, and secret rotation are documented in [RUNBOOK.md](./RUNBOOK.md).
+
 ## Project layout
 
 ```
-src/index.ts              Worker entry, Hono app factory, global 404/500 handlers
+src/index.ts              Worker entry (`fetch` + `scheduled` cron), Hono app factory
 src/env.ts                Env augmentation for secrets
-src/http/response.ts      Response envelope helpers
+src/http/response.ts      Response envelopes and typed error taxonomy
 src/http/schemas.ts       Zod request schemas
 src/http/security.ts      Constant-time secret comparison
 src/http/validation.ts    JSON/query parsing helpers
-src/http/middleware/      API-key auth
+src/http/middleware/      API-key auth, structured request logging, rate limiting
 src/http/routes/          Route modules (health, workouts, exercises, telegram)
 src/llm/                  OpenRouter extractor, versioned prompt, Zod validation
 src/telegram/             Telegram Bot API client
@@ -263,5 +267,6 @@ src/domain/               Domain types, no infrastructure imports
 src/db/                   D1 repositories (workouts, exercises, inbox, sessions)
 migrations/               SQL migrations (plain SQL, applied in order)
 test/                     Vitest tests (run in workerd, real D1)
-wrangler.jsonc            Worker configuration and D1 binding
+RUNBOOK.md                Deployment, monitoring, retention, and backup runbook
+wrangler.jsonc            Worker configuration, D1 binding, and cron trigger
 ```

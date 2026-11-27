@@ -27,7 +27,7 @@ const defaultExtraction: WorkoutExtractionResult = {
         equipment: "barbell",
         sets: [
           { reps: 10, weight: 40, weightUnit: "kg", notes: null },
-          { reps: 10, weight: 40, weightUnit: "kg", notes: null },
+          { reps: 10, weight: 30, weightUnit: "kg", notes: "drop set" },
         ],
       },
     ],
@@ -210,7 +210,7 @@ describe("POST /telegram/webhook", () => {
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage).toHaveBeenCalledWith(
       9001,
-      expect.stringContaining("Saved push workout (2023-11-14):"),
+      expect.stringContaining("10x30 kg (drop set)"),
       10,
     );
 
