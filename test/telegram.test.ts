@@ -1,12 +1,39 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { inboxRepository } from "../src/db/inbox";
+import { workoutsRepository } from "../src/db/workouts";
+import type {
+  WorkoutExtractionResult,
+  WorkoutExtractor,
+} from "../src/domain/extraction";
 import { createApp } from "../src/index";
 import { createTelegramClient, type TelegramClient } from "../src/telegram/client";
 
 const BASE = "http://example.com";
 const SECRET = "test-telegram-secret";
 const ALLOWED_USER_ID = 1001;
+
+const defaultExtraction: WorkoutExtractionResult = {
+  status: "extracted",
+  confidence: 0.95,
+  workout: {
+    workoutDate: null,
+    workoutType: "push",
+    notes: null,
+    exercises: [
+      {
+        name: "Bench Press",
+        muscleGroup: "chest",
+        equipment: "barbell",
+        sets: [
+          { reps: 10, weight: 40, weightUnit: "kg", notes: null },
+          { reps: 10, weight: 40, weightUnit: "kg", notes: null },
+        ],
+      },
+    ],
+  },
+  clarificationQuestion: null,
+};
 
 function makeTextUpdate(overrides: Record<string, unknown> = {}) {
   return {
@@ -16,18 +43,26 @@ function makeTextUpdate(overrides: Record<string, unknown> = {}) {
       from: { id: ALLOWED_USER_ID, first_name: "Alex" },
       chat: { id: 9001, type: "private" },
       date: 1700000000,
-      text: "Bench press 3x10 40kg",
+      text: "Bench press 2x10 40kg",
     },
     ...overrides,
   };
 }
 
-function createFakeTelegram() {
+function createFakeTelegram(
+  extractResult:
+    | WorkoutExtractionResult
+    | (() => Promise<WorkoutExtractionResult>) = defaultExtraction,
+) {
   const sendMessage = vi.fn<TelegramClient["sendMessage"]>(async () => {});
+  const extract = vi.fn<WorkoutExtractor["extract"]>(async () =>
+    typeof extractResult === "function" ? extractResult() : extractResult,
+  );
   const app = createApp({
     createTelegramClient: () => ({ sendMessage }),
+    createWorkoutExtractor: () => ({ extract }),
   });
-  return { app, sendMessage };
+  return { app, sendMessage, extract };
 }
 
 function postWebhook(
@@ -51,7 +86,7 @@ function postWebhook(
 }
 
 describe("POST /telegram/webhook", () => {
-  it("fails closed with 500 when Telegram secrets are missing or invalid", async () => {
+  it("fails closed with 500 when Telegram or LLM secrets are missing or invalid", async () => {
     const { app, sendMessage } = createFakeTelegram();
 
     for (const override of [
@@ -59,6 +94,7 @@ describe("POST /telegram/webhook", () => {
       { ...env, TELEGRAM_BOT_TOKEN: "" },
       { ...env, TELEGRAM_ALLOWED_USER_ID: "not-a-number" },
       { ...env, TELEGRAM_ALLOWED_USER_ID: "0" },
+      { ...env, OPENROUTER_API_KEY: "" },
     ]) {
       const res = await postWebhook(app, makeTextUpdate(), SECRET, override);
       expect(res.status).toBe(500);
@@ -143,28 +179,87 @@ describe("POST /telegram/webhook", () => {
     expect(count?.total).toBe(0);
   });
 
-  it("persists a valid text message, replies after persistence, and marks processed", async () => {
-    const { app, sendMessage } = createFakeTelegram();
+  it("extracts and saves a workout, replies with summary, and marks processed", async () => {
+    const { app, sendMessage, extract } = createFakeTelegram();
 
     const res = await postWebhook(app, makeTextUpdate());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ data: { status: "accepted" } });
+    const body = (await res.json()) as {
+      data: { status: string; workoutId: string };
+    };
+    expect(body.data.status).toBe("saved");
+    expect(body.data.workoutId).toMatch(/^[0-9a-f-]{36}$/);
+
+    expect(extract).toHaveBeenCalledWith({
+      messageText: "Bench press 2x10 40kg",
+      messageDate: "2023-11-14",
+    });
+
+    const saved = await workoutsRepository(env.DB).getById(body.data.workoutId);
+    expect(saved?.source).toBe("telegram");
+    expect(saved?.workoutDate).toBe("2023-11-14");
+    expect(saved?.workoutType).toBe("push");
+    expect(saved?.exercises[0]?.canonicalName).toBe("Bench Press");
+    expect(saved?.exercises[0]?.sets).toHaveLength(2);
 
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage).toHaveBeenCalledWith(
       9001,
-      expect.stringContaining("received"),
+      expect.stringContaining("Saved push workout (2023-11-14):"),
       10,
     );
 
     const stored = await inboxRepository(env.DB).getByUpdateId(5001);
-    expect(stored).not.toBeNull();
     expect(stored?.status).toBe("processed");
-    expect(stored?.messageId).toBe(10);
+  });
+
+  it("asks for clarification on low-confidence output without saving a workout", async () => {
+    const { app, sendMessage } = createFakeTelegram({
+      status: "extracted",
+      confidence: 0.4,
+      workout: defaultExtraction.workout,
+      clarificationQuestion: "How many reps did you do?",
+    });
+
+    const res = await postWebhook(app, makeTextUpdate({ update_id: 5010 }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: { status: "clarification_needed" },
+    });
+
+    expect(sendMessage).toHaveBeenCalledWith(9001, "How many reps did you do?", 10);
+    const workouts = await workoutsRepository(env.DB).list({ limit: 10, offset: 0 });
+    expect(workouts.total).toBe(0);
+    expect((await inboxRepository(env.DB).getByUpdateId(5010))?.status).toBe(
+      "processed",
+    );
+  });
+
+  it("handles non-workout messages without saving a workout", async () => {
+    const { app, sendMessage } = createFakeTelegram({
+      status: "not_a_workout",
+      confidence: 0.99,
+      workout: null,
+      clarificationQuestion: null,
+    });
+
+    const res = await postWebhook(app, makeTextUpdate({ update_id: 5011 }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: { status: "ignored_non_workout" },
+    });
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      9001,
+      expect.stringContaining("doesn't look like a workout"),
+      10,
+    );
+    const workouts = await workoutsRepository(env.DB).list({ limit: 10, offset: 0 });
+    expect(workouts.total).toBe(0);
   });
 
   it("treats duplicate telegram_update_id as a no-op success without re-replying", async () => {
-    const { app, sendMessage } = createFakeTelegram();
+    const { app, sendMessage, extract } = createFakeTelegram();
 
     const first = await postWebhook(app, makeTextUpdate());
     expect(first.status).toBe(200);
@@ -173,11 +268,12 @@ describe("POST /telegram/webhook", () => {
     expect(second.status).toBe(200);
     expect(await second.json()).toEqual({ data: { status: "duplicate" } });
 
+    expect(extract).toHaveBeenCalledTimes(1);
     expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 
   it("replies with a clear message for unsupported non-text messages", async () => {
-    const { app, sendMessage } = createFakeTelegram();
+    const { app, sendMessage, extract } = createFakeTelegram();
 
     const res = await postWebhook(
       app,
@@ -194,6 +290,7 @@ describe("POST /telegram/webhook", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { status: "unsupported" } });
+    expect(extract).not.toHaveBeenCalled();
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage).toHaveBeenCalledWith(
       9001,
@@ -242,16 +339,14 @@ describe("POST /telegram/webhook", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it("marks the inbox record as failed if sending the reply throws", async () => {
-    const sendMessage = vi.fn<TelegramClient["sendMessage"]>(async () => {
-      throw new Error("Telegram timeout");
-    });
-    const app = createApp({
-      createTelegramClient: () => ({ sendMessage }),
+  it("marks the inbox record as failed if extraction or sending the reply throws", async () => {
+    const { app, sendMessage } = createFakeTelegram(async () => {
+      throw new Error("OpenRouter timeout");
     });
 
     const res = await postWebhook(app, makeTextUpdate({ update_id: 7001 }));
     expect(res.status).toBe(500);
+    expect(sendMessage).not.toHaveBeenCalled();
 
     const stored = await inboxRepository(env.DB).getByUpdateId(7001);
     expect(stored?.status).toBe("failed");

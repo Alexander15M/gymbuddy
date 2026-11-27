@@ -1,5 +1,10 @@
 import { Hono } from "hono";
 import { inboxRepository } from "../../db/inbox";
+import { workoutsRepository } from "../../db/workouts";
+import type { WorkoutExtractor } from "../../domain/extraction";
+import type { Workout, WorkoutSet } from "../../domain/workout";
+import { createOpenRouterExtractor } from "../../llm/openrouter";
+import { MIN_EXTRACTION_CONFIDENCE } from "../../llm/validate";
 import {
   createTelegramClient,
   type TelegramClient,
@@ -10,11 +15,14 @@ import { safeEqual } from "../security";
 import { readJson } from "../validation";
 
 export type TelegramClientFactory = (botToken: string) => TelegramClient;
+export type WorkoutExtractorFactory = (env: Env) => WorkoutExtractor;
 
 const UNSUPPORTED_MESSAGE_REPLY =
   "Unsupported message type. Please send a text message.";
-const ACCEPTED_TEXT_REPLY =
-  "Message received. Workout extraction is not enabled yet.";
+const DEFAULT_CLARIFICATION_REPLY =
+  "I couldn't clearly parse that workout. Please include exercise names, sets, and reps.";
+const NON_WORKOUT_REPLY =
+  "That doesn't look like a workout log. Send your exercises, sets, and reps when you're ready to log a session.";
 
 function parseAllowedUserId(raw: string | undefined): number | null {
   if (!raw || !/^\d+$/.test(raw)) return null;
@@ -34,8 +42,37 @@ function extractSenderId(update: TelegramUpdateBody): number | undefined {
   );
 }
 
+function formatSet(set: WorkoutSet): string {
+  const reps = set.reps !== null ? `${set.reps}` : "?";
+  if (set.weight !== null) {
+    const unit = set.weightUnit ? ` ${set.weightUnit}` : "";
+    return `${reps}x${set.weight}${unit}`;
+  }
+  return `${reps} reps`;
+}
+
+function formatSavedWorkoutReply(workout: Workout): string {
+  const header = `Saved ${workout.workoutType} workout (${workout.workoutDate}):`;
+  const lines = workout.exercises.map((exercise) => {
+    const sets =
+      exercise.sets.length > 0
+        ? exercise.sets.map(formatSet).join(", ")
+        : "no sets";
+    return `- ${exercise.canonicalName}: ${sets}`;
+  });
+  return [header, ...lines].join("\n");
+}
+
+function defaultExtractorFactory(env: Env): WorkoutExtractor {
+  return createOpenRouterExtractor({
+    apiKey: env.OPENROUTER_API_KEY,
+    ...(env.LLM_MODEL ? { model: env.LLM_MODEL } : {}),
+  });
+}
+
 export function createTelegramRoutes(
   clientFactory: TelegramClientFactory = createTelegramClient,
+  extractorFactory: WorkoutExtractorFactory = defaultExtractorFactory,
 ) {
   const telegram = new Hono<{ Bindings: Env }>();
 
@@ -43,8 +80,14 @@ export function createTelegramRoutes(
     const expectedSecret = c.env.TELEGRAM_WEBHOOK_SECRET;
     const botToken = c.env.TELEGRAM_BOT_TOKEN;
     const allowedUserId = parseAllowedUserId(c.env.TELEGRAM_ALLOWED_USER_ID);
+    const openRouterKey = c.env.OPENROUTER_API_KEY;
 
-    if (!expectedSecret || !botToken || allowedUserId === null) {
+    if (
+      !expectedSecret ||
+      !botToken ||
+      allowedUserId === null ||
+      !openRouterKey
+    ) {
       return fail(
         c,
         500,
@@ -82,20 +125,73 @@ export function createTelegramRoutes(
       return ok(c, { status: "duplicate" });
     }
 
-    const text = message.text?.trim();
-    const replyText = text ? ACCEPTED_TEXT_REPLY : UNSUPPORTED_MESSAGE_REPLY;
-    const status = text ? "accepted" : "unsupported";
-
     const client = clientFactory(botToken);
+    const text = message.text?.trim();
+
     try {
-      await client.sendMessage(message.chat.id, replyText, message.message_id);
+      if (!text) {
+        await client.sendMessage(
+          message.chat.id,
+          UNSUPPORTED_MESSAGE_REPLY,
+          message.message_id,
+        );
+        await inbox.markProcessed(created.record.id);
+        return ok(c, { status: "unsupported" });
+      }
+
+      const messageDate = (
+        message.date !== undefined ? new Date(message.date * 1000) : new Date()
+      )
+        .toISOString()
+        .slice(0, 10);
+
+      const extraction = await extractorFactory(c.env).extract({
+        messageText: text,
+        messageDate,
+      });
+
+      if (
+        extraction.status === "extracted" &&
+        extraction.confidence >= MIN_EXTRACTION_CONFIDENCE &&
+        extraction.workout !== null &&
+        extraction.workout.exercises.length > 0
+      ) {
+        const saved = await workoutsRepository(c.env.DB).create({
+          workoutDate: extraction.workout.workoutDate ?? messageDate,
+          workoutType: extraction.workout.workoutType ?? "general",
+          notes: extraction.workout.notes,
+          source: "telegram",
+          exercises: extraction.workout.exercises,
+        });
+
+        await client.sendMessage(
+          message.chat.id,
+          formatSavedWorkoutReply(saved),
+          message.message_id,
+        );
+        await inbox.markProcessed(created.record.id);
+        return ok(c, { status: "saved", workoutId: saved.id });
+      }
+
+      if (extraction.status === "not_a_workout") {
+        await client.sendMessage(
+          message.chat.id,
+          NON_WORKOUT_REPLY,
+          message.message_id,
+        );
+        await inbox.markProcessed(created.record.id);
+        return ok(c, { status: "ignored_non_workout" });
+      }
+
+      const question =
+        extraction.clarificationQuestion ?? DEFAULT_CLARIFICATION_REPLY;
+      await client.sendMessage(message.chat.id, question, message.message_id);
       await inbox.markProcessed(created.record.id);
+      return ok(c, { status: "clarification_needed" });
     } catch (err) {
       await inbox.markFailed(created.record.id).catch(() => {});
       throw err;
     }
-
-    return ok(c, { status });
   });
 
   return telegram;

@@ -4,7 +4,7 @@ Standalone microservice that turns natural-language gym messages (via Telegram) 
 
 Stack: TypeScript, Cloudflare Workers, Hono, D1, Vitest.
 
-Status: **Stage 3** (REST API and Telegram webhook ingestion). LLM workout extraction follows in Stage 4. Stage status, decisions, and open items: [ROADMAP.md](./ROADMAP.md).
+Status: **Stage 4** (REST API, Telegram webhook ingestion, and OpenRouter LLM workout extraction). Workout corrections/management follows in Stage 5. Stage status, decisions, and open items: [ROADMAP.md](./ROADMAP.md).
 
 ## Requirements
 
@@ -213,7 +213,7 @@ curl -s -X POST -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
 - Verifies `X-Telegram-Bot-Api-Secret-Token` against `TELEGRAM_WEBHOOK_SECRET` using constant-time comparison (`401 unauthorized` on mismatch, `500 server_misconfigured` if Telegram settings are missing).
 - Enforces `TELEGRAM_ALLOWED_USER_ID` (`403 forbidden` for unauthorized or missing senders, without persisting or replying).
 - Inserts into `inbox_messages` (`status: "processing"`, 7-day `expires_at`) before replying. Duplicate `telegram_update_id` values return `200 OK` with `{ "data": { "status": "duplicate" } }` and do not re-reply.
-- Replies via Telegram Bot API only after persistence succeeds: text messages receive an acknowledgement (`accepted`), non-text messages receive a text-only prompt (`unsupported`), and non-message updates from the allowed user return `ignored`.
+- Replies via Telegram Bot API only after persistence succeeds: text messages are parsed by the OpenRouter LLM extractor and saved as workouts (`saved`) or clarified (`clarification_needed` / `ignored_non_workout`), non-text messages receive a text-only prompt (`unsupported`), and non-message updates from the allowed user return `ignored`.
 
 Register the webhook with Telegram:
 
@@ -231,6 +231,8 @@ curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
 | `TELEGRAM_BOT_TOKEN` | yes | secret | Bot token from BotFather for sending replies |
 | `TELEGRAM_WEBHOOK_SECRET` | yes | secret | Secret checked against `X-Telegram-Bot-Api-Secret-Token` |
 | `TELEGRAM_ALLOWED_USER_ID` | yes | secret | Numeric Telegram user ID allowed to use the bot |
+| `OPENROUTER_API_KEY` | yes | secret | OpenRouter API key for LLM workout extraction |
+| `LLM_MODEL` | no | var/secret | Optional OpenRouter model slug (default `deepseek/deepseek-chat`) |
 
 Local: copy `.dev.vars.example` to `.dev.vars` and fill in values (gitignored). Production:
 
@@ -239,9 +241,10 @@ pnpm wrangler secret put API_KEY
 pnpm wrangler secret put TELEGRAM_BOT_TOKEN
 pnpm wrangler secret put TELEGRAM_WEBHOOK_SECRET
 pnpm wrangler secret put TELEGRAM_ALLOWED_USER_ID
+pnpm wrangler secret put OPENROUTER_API_KEY
 ```
 
-Never commit secrets. Later stages add `LLM_*` variables here.
+Never commit secrets.
 
 ## Project layout
 
@@ -254,6 +257,7 @@ src/http/security.ts      Constant-time secret comparison
 src/http/validation.ts    JSON/query parsing helpers
 src/http/middleware/      API-key auth
 src/http/routes/          Route modules (health, workouts, exercises, telegram)
+src/llm/                  OpenRouter extractor, versioned prompt, Zod validation
 src/telegram/             Telegram Bot API client
 src/domain/               Domain types, no infrastructure imports
 src/db/                   D1 repositories (workouts, exercises, inbox)

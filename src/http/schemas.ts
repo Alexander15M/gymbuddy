@@ -81,6 +81,7 @@ const telegramMessageSchema = z.object({
   message_id: z.number().int(),
   from: telegramUserSchema.optional(),
   chat: telegramChatSchema,
+  date: z.number().int().optional(),
   text: z.string().optional(),
 });
 

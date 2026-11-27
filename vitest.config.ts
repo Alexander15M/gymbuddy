@@ -15,6 +15,8 @@ export default defineConfig(async () => {
             TELEGRAM_BOT_TOKEN: "test-bot-token",
             TELEGRAM_WEBHOOK_SECRET: "test-telegram-secret",
             TELEGRAM_ALLOWED_USER_ID: "1001",
+            OPENROUTER_API_KEY: "test-openrouter-key",
+            LLM_MODEL: "deepseek/deepseek-chat",
           },
         },
       }),

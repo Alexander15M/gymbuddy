@@ -10,14 +10,14 @@ Working plan for Gym Agent. Stages are built in order; each one is finished, tes
 | 1 | D1 database, schema, migrations, repositories | Done |
 | 2 | REST API, API-key auth, CRUD, validation | Done |
 | 3 | Telegram bot, webhook, idempotency, allowlist | Done |
-| 4 | LLM extraction, structured output, Zod validation | Not started |
+| 4 | LLM extraction, structured output, Zod validation | Done |
 | 5 | Workout management, corrections, clarification | Not started |
 | 6 | Historical queries and analytics | Not started |
 | 7 | Reliability, monitoring, retention, docs | Not started |
 
 ## Current open items
 
-None. Next: Stage 4 (LLM extraction, structured output, Zod validation).
+None. Next: Stage 5 (Workout management, corrections, clarification).
 
 ## Stage 0 — Project initialization
 
@@ -83,12 +83,14 @@ Acceptance: 15 new tests (3 inbox repository + 12 Telegram webhook/client coveri
 
 Objective: natural language to validated structured workouts.
 
-Planned:
-- Provider-agnostic interface; configurable provider/model.
-- Versioned prompt and Zod extraction schema; reject and clarify on invalid or low-confidence output.
-- Never invent reps, weight, unit, or date; distinguish per-dumbbell from combined weight.
-- Alias and typo handling for exercise names.
-- Jev (TypeSafe AI, early access) considered only for intent/confidence classification later; extraction keeps a generative LLM. Provider stays swappable.
+Decisions:
+- Provider-agnostic `WorkoutExtractor` interface in `src/domain/extraction.ts`.
+- OpenRouter chat-completions adapter (`src/llm/openrouter.ts`) with `OPENROUTER_API_KEY` and configurable `LLM_MODEL` (default `deepseek/deepseek-chat`).
+- Versioned prompt (`v1` in `src/llm/prompt.ts`) and strict Zod validation (`src/llm/validate.ts`, `MIN_EXTRACTION_CONFIDENCE = 0.6`).
+- Never invents reps, weight, unit, or date (`workoutDate: null` falls back to the Telegram message's UTC date when saving); distinguishes per-dumbbell vs. combined weight; normalizes exercise aliases/typos.
+- Low-confidence or ambiguous messages trigger a clarification reply without saving a workout; non-workout messages reply without saving.
+
+Acceptance: unit tests for Zod validation and OpenRouter client (`test/extraction.test.ts`), plus webhook integration tests for extracted save, low-confidence clarification, non-workout, and extractor failure (`test/telegram.test.ts`). Met locally.
 
 ## Stage 5 — Workout management
 

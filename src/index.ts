@@ -5,11 +5,13 @@ import { health } from "./http/routes/health";
 import {
   createTelegramRoutes,
   type TelegramClientFactory,
+  type WorkoutExtractorFactory,
 } from "./http/routes/telegram";
 import { workouts } from "./http/routes/workouts";
 
 export interface AppDeps {
   createTelegramClient?: TelegramClientFactory;
+  createWorkoutExtractor?: WorkoutExtractorFactory;
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -18,7 +20,10 @@ export function createApp(deps: AppDeps = {}) {
   app.route("/api/v1/health", health);
   app.route("/api/v1/workouts", workouts);
   app.route("/api/v1/exercises", exercises);
-  app.route("/telegram", createTelegramRoutes(deps.createTelegramClient));
+  app.route(
+    "/telegram",
+    createTelegramRoutes(deps.createTelegramClient, deps.createWorkoutExtractor),
+  );
 
   app.notFound((c) => fail(c, 404, "not_found", "Route not found."));
 
