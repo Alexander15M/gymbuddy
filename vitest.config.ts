@@ -12,6 +12,9 @@ export default defineConfig(async () => {
           bindings: {
             TEST_MIGRATIONS: migrations,
             API_KEY: "test-api-key",
+            TELEGRAM_BOT_TOKEN: "test-bot-token",
+            TELEGRAM_WEBHOOK_SECRET: "test-telegram-secret",
+            TELEGRAM_ALLOWED_USER_ID: "1001",
           },
         },
       }),

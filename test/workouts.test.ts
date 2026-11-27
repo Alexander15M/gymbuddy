@@ -97,6 +97,27 @@ describe("workoutsRepository.create", () => {
     expect(rows?.total).toBe(1);
   });
 
+  it("handles concurrent creates with the same new exercise", async () => {
+    const [first, second] = await Promise.all([
+      repo.create({
+        workoutDate: "2026-11-01",
+        workoutType: "pull",
+        exercises: [{ name: "Pull Up", sets: [{ reps: 8 }] }],
+      }),
+      repo.create({
+        workoutDate: "2026-11-02",
+        workoutType: "pull",
+        exercises: [{ name: "pull up", sets: [{ reps: 10 }] }],
+      }),
+    ]);
+
+    expect(first.exercises[0]?.exerciseId).toBe(second.exercises[0]?.exerciseId);
+    const rows = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM exercises",
+    ).first<{ total: number }>();
+    expect(rows?.total).toBe(1);
+  });
+
   it("is atomic: a constraint failure leaves no partial rows", async () => {
     await expect(
       repo.create({

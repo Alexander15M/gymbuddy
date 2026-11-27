@@ -1,5 +1,6 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import app from "../src/index";
 
 const BASE = "http://example.com";
 const KEY = "test-api-key";
@@ -78,6 +79,20 @@ describe("authentication", () => {
     });
     expect(res.status).toBe(200);
   });
+
+  it("returns 500 server_misconfigured when API_KEY is unset", async () => {
+    const res = await app.fetch(
+      new Request(`${BASE}/api/v1/workouts`, { headers: { "X-API-Key": KEY } }),
+      { ...env, API_KEY: "" },
+    );
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "server_misconfigured",
+        message: "API authentication is not configured.",
+      },
+    });
+  });
 });
 
 describe("POST /api/v1/workouts", () => {
@@ -135,6 +150,15 @@ describe("POST /api/v1/workouts", () => {
     const res = await jsonRequest("/api/v1/workouts", "POST", {
       ...validWorkout,
       workoutDate: "2026-02-31",
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects empty optional exercise metadata strings", async () => {
+    const res = await jsonRequest("/api/v1/workouts", "POST", {
+      workoutDate: "2026-11-20",
+      workoutType: "push",
+      exercises: [{ name: "Bench Press", muscleGroup: "   ", sets: [] }],
     });
     expect(res.status).toBe(400);
   });

@@ -9,7 +9,7 @@ Working plan for Gym Agent. Stages are built in order; each one is finished, tes
 | 0 | Worker setup, Hono, health endpoint, tests, deploy | Done |
 | 1 | D1 database, schema, migrations, repositories | Done |
 | 2 | REST API, API-key auth, CRUD, validation | Done |
-| 3 | Telegram bot, webhook, idempotency, allowlist | Not started |
+| 3 | Telegram bot, webhook, idempotency, allowlist | Done |
 | 4 | LLM extraction, structured output, Zod validation | Not started |
 | 5 | Workout management, corrections, clarification | Not started |
 | 6 | Historical queries and analytics | Not started |
@@ -17,7 +17,7 @@ Working plan for Gym Agent. Stages are built in order; each one is finished, tes
 
 ## Current open items
 
-None. Next: Stage 3 (Telegram webhook, idempotency, allowlist).
+None. Next: Stage 4 (LLM extraction, structured output, Zod validation).
 
 ## Stage 0 — Project initialization
 
@@ -69,13 +69,15 @@ Acceptance: 16 API tests (auth, validation, CRUD, pagination, filters, errors) p
 
 Objective: webhook ingestion with idempotency and no premature acknowledgements.
 
-Planned:
-- `POST /telegram/webhook`, secret header verification, sender ID allowlist.
-- Persist `inbox_messages` before work; duplicate `telegram_update_id` is a no-op success.
-- Text-only initially; unsupported messages get a clear reply.
-- Reply only after persistence succeeds.
+Decisions:
+- `POST /telegram/webhook` verifies `X-Telegram-Bot-Api-Secret-Token` with constant-time comparison (`401` on mismatch, `500` when Telegram secrets are missing/invalid).
+- Sender ID allowlist (`TELEGRAM_ALLOWED_USER_ID`) rejects unauthorized or missing senders with `403 forbidden` before persistence and without replying.
+- `inbox_messages` row is inserted (`ON CONFLICT (telegram_update_id) DO NOTHING`) with `status = 'processing'` and 7-day `expires_at` before sending any reply; duplicates return `200` `{ status: "duplicate" }`.
+- Text-only initially: valid text messages receive an acknowledgement until Stage 4 LLM extraction is wired up; non-text messages receive a clear unsupported-type reply; non-message updates from the allowed user return `200` `{ status: "ignored" }`.
+- Reply is sent only after persistence succeeds; `sendMessage` failure marks the inbox row `failed` and returns `500`.
 - Env: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_ALLOWED_USER_ID`.
-- Tests: bad secret, wrong sender, duplicate update, unsupported message, persistence failure.
+
+Acceptance: 15 new tests (3 inbox repository + 12 Telegram webhook/client covering misconfig, bad secret, unauthorized sender, duplicate update, unsupported message, persistence failure, and `sendMessage` failure) plus the 33 existing tests (48 total). Met locally and verified live.
 
 ## Stage 4 — Extraction
 

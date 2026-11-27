@@ -21,8 +21,8 @@ const setSchema = z
 const exerciseSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
-    muscleGroup: z.string().trim().max(100).nullable().optional(),
-    equipment: z.string().trim().max(100).nullable().optional(),
+    muscleGroup: z.string().trim().min(1).max(100).nullable().optional(),
+    equipment: z.string().trim().min(1).max(100).nullable().optional(),
     sets: z.array(setSchema).max(100).default([]),
   })
   .strict();
@@ -69,5 +69,36 @@ export const listExercisesQuerySchema = z
   })
   .strict();
 
+const telegramUserSchema = z.object({
+  id: z.number().int(),
+});
+
+const telegramChatSchema = z.object({
+  id: z.number().int(),
+});
+
+const telegramMessageSchema = z.object({
+  message_id: z.number().int(),
+  from: telegramUserSchema.optional(),
+  chat: telegramChatSchema,
+  text: z.string().optional(),
+});
+
+const telegramSenderOnlySchema = z.object({
+  from: telegramUserSchema.optional(),
+});
+
+export const telegramUpdateSchema = z.object({
+  update_id: z.number().int(),
+  message: telegramMessageSchema.optional(),
+  edited_message: telegramSenderOnlySchema.optional(),
+  channel_post: telegramSenderOnlySchema.optional(),
+  edited_channel_post: telegramSenderOnlySchema.optional(),
+  callback_query: telegramSenderOnlySchema.optional(),
+  my_chat_member: telegramSenderOnlySchema.optional(),
+  chat_member: telegramSenderOnlySchema.optional(),
+});
+
 export type CreateWorkoutBody = z.infer<typeof createWorkoutSchema>;
 export type UpdateWorkoutBody = z.infer<typeof updateWorkoutSchema>;
+export type TelegramUpdateBody = z.infer<typeof telegramUpdateSchema>;

@@ -61,18 +61,22 @@ function toWorkoutSet(row: WorkoutSetRow): WorkoutSet {
   };
 }
 
-function hydrate(
+function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const list = map.get(key);
+    if (list) list.push(row);
+    else map.set(key, [row]);
+  }
+  return map;
+}
+
+function hydrateWithMaps(
   workout: WorkoutRow,
   exerciseRows: WorkoutExerciseRow[],
-  setRows: WorkoutSetRow[],
+  setsByExercise: Map<string, WorkoutSet[]>,
 ): Workout {
-  const setsByExercise = new Map<string, WorkoutSet[]>();
-  for (const row of setRows) {
-    const list = setsByExercise.get(row.workout_exercise_id) ?? [];
-    list.push(toWorkoutSet(row));
-    setsByExercise.set(row.workout_exercise_id, list);
-  }
-
   const exercises: WorkoutExercise[] = exerciseRows.map((row) => ({
     id: row.id,
     exerciseId: row.exercise_id,
@@ -95,6 +99,21 @@ function hydrate(
   };
 }
 
+function hydrate(
+  workout: WorkoutRow,
+  exerciseRows: WorkoutExerciseRow[],
+  setRows: WorkoutSetRow[],
+): Workout {
+  const setsByExercise = new Map<string, WorkoutSet[]>();
+  for (const row of setRows) {
+    const list = setsByExercise.get(row.workout_exercise_id);
+    const set = toWorkoutSet(row);
+    if (list) list.push(set);
+    else setsByExercise.set(row.workout_exercise_id, [set]);
+  }
+  return hydrateWithMaps(workout, exerciseRows, setsByExercise);
+}
+
 const EXERCISE_SELECT = `
   SELECT we.id, we.workout_id, we.exercise_id, we.position,
          e.canonical_name, e.muscle_group, e.equipment
@@ -104,6 +123,16 @@ const EXERCISE_SELECT = `
 function placeholders(count: number): string {
   return Array.from({ length: count }, () => "?").join(", ");
 }
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+const IN_CHUNK_SIZE = 50;
 
 export function workoutsRepository(db: D1Database) {
   async function getById(id: string): Promise<Workout | null> {
@@ -164,28 +193,27 @@ export function workoutsRepository(db: D1Database) {
 
       // Reuse existing canonical exercises (case-insensitive), create the rest.
       const uniqueNames = [...new Set(normalized.map((e) => e.name))];
-      const exerciseIds = new Map<string, string>();
+      const knownKeys = new Set<string>();
 
-      if (uniqueNames.length > 0) {
+      for (const nameChunk of chunk(uniqueNames, IN_CHUNK_SIZE)) {
         const existing = await db
           .prepare(
-            `SELECT id, canonical_name FROM exercises
-             WHERE canonical_name COLLATE NOCASE IN (${placeholders(uniqueNames.length)})`,
+            `SELECT canonical_name FROM exercises
+             WHERE canonical_name COLLATE NOCASE IN (${placeholders(nameChunk.length)})`,
           )
-          .bind(...uniqueNames)
-          .all<{ id: string; canonical_name: string }>();
+          .bind(...nameChunk)
+          .all<{ canonical_name: string }>();
 
         for (const row of existing.results) {
-          exerciseIds.set(row.canonical_name.toLowerCase(), row.id);
+          knownKeys.add(row.canonical_name.toLowerCase());
         }
       }
 
       for (const exercise of normalized) {
         const key = exercise.name.toLowerCase();
-        if (exerciseIds.has(key)) continue;
+        if (knownKeys.has(key)) continue;
 
-        const exerciseId = crypto.randomUUID();
-        exerciseIds.set(key, exerciseId);
+        knownKeys.add(key);
         statements.push(
           db
             .prepare(
@@ -193,7 +221,7 @@ export function workoutsRepository(db: D1Database) {
                VALUES (?, ?, ?, ?, ?)`,
             )
             .bind(
-              exerciseId,
+              crypto.randomUUID(),
               exercise.name,
               exercise.muscleGroup ?? null,
               exercise.equipment ?? null,
@@ -204,16 +232,15 @@ export function workoutsRepository(db: D1Database) {
 
       normalized.forEach((exercise, position) => {
         const workoutExerciseId = crypto.randomUUID();
-        const exerciseId = exerciseIds.get(exercise.name.toLowerCase());
-        if (!exerciseId) throw new Error("failed to resolve exercise id");
 
+        // Subquery resolves the surviving exercise row even if a concurrent request inserted it first.
         statements.push(
           db
             .prepare(
               `INSERT INTO workout_exercises (id, workout_id, exercise_id, position)
-               VALUES (?, ?, ?, ?)`,
+               VALUES (?, ?, (SELECT id FROM exercises WHERE canonical_name = ? COLLATE NOCASE), ?)`,
             )
-            .bind(workoutExerciseId, id, exerciseId, position),
+            .bind(workoutExerciseId, id, exercise.name, position),
         );
 
         exercise.sets.forEach((set, index) => {
@@ -280,33 +307,57 @@ export function workoutsRepository(db: D1Database) {
       const total = countResult.results[0]?.total ?? 0;
       if (workoutRows.length === 0) return { items: [], total };
 
-      const ids = workoutRows.map((row) => row.id);
-      const idList = placeholders(ids.length);
+      const idChunks = chunk(
+        workoutRows.map((row) => row.id),
+        IN_CHUNK_SIZE,
+      );
+      const batchStatements: D1PreparedStatement[] = [];
+      for (const idChunk of idChunks) {
+        const idList = placeholders(idChunk.length);
+        batchStatements.push(
+          db
+            .prepare(
+              `${EXERCISE_SELECT}
+               WHERE we.workout_id IN (${idList})
+               ORDER BY we.workout_id, we.position`,
+            )
+            .bind(...idChunk),
+          db
+            .prepare(
+              `SELECT ws.* FROM workout_sets ws
+               JOIN workout_exercises we ON we.id = ws.workout_exercise_id
+               WHERE we.workout_id IN (${idList})
+               ORDER BY we.workout_id, we.position, ws.set_number`,
+            )
+            .bind(...idChunk),
+        );
+      }
 
-      const [exerciseResult, setResult] = (await db.batch([
-        db
-          .prepare(
-            `${EXERCISE_SELECT}
-             WHERE we.workout_id IN (${idList})
-             ORDER BY we.workout_id, we.position`,
-          )
-          .bind(...ids),
-        db
-          .prepare(
-            `SELECT ws.* FROM workout_sets ws
-             JOIN workout_exercises we ON we.id = ws.workout_exercise_id
-             WHERE we.workout_id IN (${idList})
-             ORDER BY we.workout_id, we.position, ws.set_number`,
-          )
-          .bind(...ids),
-      ])) as [D1Result<WorkoutExerciseRow>, D1Result<WorkoutSetRow>];
+      const batchResults = await db.batch(batchStatements);
+      const exerciseRows: WorkoutExerciseRow[] = [];
+      const setRows: WorkoutSetRow[] = [];
+      for (let i = 0; i < batchResults.length; i += 2) {
+        const exRes = batchResults[i] as D1Result<WorkoutExerciseRow> | undefined;
+        const setRes = batchResults[i + 1] as D1Result<WorkoutSetRow> | undefined;
+        if (exRes) exerciseRows.push(...exRes.results);
+        if (setRes) setRows.push(...setRes.results);
+      }
+
+      const exercisesByWorkout = groupBy(exerciseRows, (row) => row.workout_id);
+      const setsByExercise = new Map<string, WorkoutSet[]>();
+      for (const row of setRows) {
+        const list = setsByExercise.get(row.workout_exercise_id);
+        const set = toWorkoutSet(row);
+        if (list) list.push(set);
+        else setsByExercise.set(row.workout_exercise_id, [set]);
+      }
 
       return {
         items: workoutRows.map((workout) =>
-          hydrate(
+          hydrateWithMaps(
             workout,
-            exerciseResult.results.filter((row) => row.workout_id === workout.id),
-            setResult.results,
+            exercisesByWorkout.get(workout.id) ?? [],
+            setsByExercise,
           ),
         ),
         total,

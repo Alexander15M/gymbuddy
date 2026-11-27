@@ -4,7 +4,7 @@ Standalone microservice that turns natural-language gym messages (via Telegram) 
 
 Stack: TypeScript, Cloudflare Workers, Hono, D1, Vitest.
 
-Status: **Stage 2** (REST API, API-key auth, CRUD). Telegram ingestion follows in Stage 3. Stage status, decisions, and open items: [ROADMAP.md](./ROADMAP.md).
+Status: **Stage 3** (REST API and Telegram webhook ingestion). LLM workout extraction follows in Stage 4. Stage status, decisions, and open items: [ROADMAP.md](./ROADMAP.md).
 
 ## Requirements
 
@@ -44,7 +44,7 @@ D1 database `gym-agent`, bound as `DB`. Schema lives in `migrations/` as plain S
 - `weight_unit` is `kg`, `lb`, or `NULL` when unknown. `weight` is `REAL`, `reps` is `INTEGER`, and both allow `NULL` because the extractor must never invent values.
 - `exercises.canonical_name` is unique, case-insensitively.
 - Deleting a workout cascades to `workout_exercises` and `workout_sets`; `exercises` are shared and kept.
-- `inbox_messages.telegram_update_id` is unique, which gives webhook idempotency. `expires_at` supports raw-message retention cleanup.
+- `inbox_messages.telegram_update_id` is unique, which gives webhook idempotency. `expires_at` is set to 7 days after ingestion for retention cleanup.
 
 ```sh
 pnpm db:migrate:local    # local dev database under .wrangler/
@@ -61,7 +61,7 @@ Every route except `/api/v1/health` requires the header `X-API-Key: <API_KEY>`. 
 
 Success: `{ "data": ... }`. Errors: `{ "error": { "code", "message", "details?" } }`, where `details` is an optional list of `{ "path", "message" }`.
 
-Error codes: `validation_error` (400), `invalid_json` (400), `unauthorized` (401), `not_found` (404), `method_not_allowed` (405), `server_misconfigured` (500), `internal_error` (500).
+Error codes: `validation_error` (400), `invalid_json` (400), `unauthorized` (401), `forbidden` (403), `not_found` (404), `method_not_allowed` (405), `server_misconfigured` (500), `internal_error` (500).
 
 ### Endpoints
 
@@ -74,6 +74,7 @@ Error codes: `validation_error` (400), `invalid_json` (400), `unauthorized` (401
 | PATCH | `/api/v1/workouts/:id` | yes | Update workout fields |
 | DELETE | `/api/v1/workouts/:id` | yes | Delete a workout |
 | GET | `/api/v1/exercises` | yes | List exercises (paginated, searchable) |
+| POST | `/telegram/webhook` | webhook secret | Telegram Bot API webhook ingestion |
 
 ### `GET /api/v1/health`
 
@@ -205,32 +206,57 @@ curl -s -X POST -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
   https://<worker>/api/v1/workouts
 ```
 
+## Telegram webhook
+
+`POST /telegram/webhook` ingests updates from Telegram:
+
+- Verifies `X-Telegram-Bot-Api-Secret-Token` against `TELEGRAM_WEBHOOK_SECRET` using constant-time comparison (`401 unauthorized` on mismatch, `500 server_misconfigured` if Telegram settings are missing).
+- Enforces `TELEGRAM_ALLOWED_USER_ID` (`403 forbidden` for unauthorized or missing senders, without persisting or replying).
+- Inserts into `inbox_messages` (`status: "processing"`, 7-day `expires_at`) before replying. Duplicate `telegram_update_id` values return `200 OK` with `{ "data": { "status": "duplicate" } }` and do not re-reply.
+- Replies via Telegram Bot API only after persistence succeeds: text messages receive an acknowledgement (`accepted`), non-text messages receive a text-only prompt (`unsupported`), and non-message updates from the allowed user return `ignored`.
+
+Register the webhook with Telegram:
+
+```sh
+curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://<worker>/telegram/webhook","secret_token":"<TELEGRAM_WEBHOOK_SECRET>"}'
+```
+
 ## Environment variables
 
 | Name | Required | Where | Purpose |
 | --- | --- | --- | --- |
 | `API_KEY` | yes | secret | Key required by private API routes |
+| `TELEGRAM_BOT_TOKEN` | yes | secret | Bot token from BotFather for sending replies |
+| `TELEGRAM_WEBHOOK_SECRET` | yes | secret | Secret checked against `X-Telegram-Bot-Api-Secret-Token` |
+| `TELEGRAM_ALLOWED_USER_ID` | yes | secret | Numeric Telegram user ID allowed to use the bot |
 
-Local: copy `.dev.vars.example` to `.dev.vars` and set a random value (gitignored). Production:
+Local: copy `.dev.vars.example` to `.dev.vars` and fill in values (gitignored). Production:
 
 ```sh
 pnpm wrangler secret put API_KEY
+pnpm wrangler secret put TELEGRAM_BOT_TOKEN
+pnpm wrangler secret put TELEGRAM_WEBHOOK_SECRET
+pnpm wrangler secret put TELEGRAM_ALLOWED_USER_ID
 ```
 
-Never commit secrets. Later stages add `TELEGRAM_*` and `LLM_*` variables here.
+Never commit secrets. Later stages add `LLM_*` variables here.
 
 ## Project layout
 
 ```
-src/index.ts              Worker entry, Hono app, global 404/500 handlers
+src/index.ts              Worker entry, Hono app factory, global 404/500 handlers
 src/env.ts                Env augmentation for secrets
 src/http/response.ts      Response envelope helpers
 src/http/schemas.ts       Zod request schemas
+src/http/security.ts      Constant-time secret comparison
 src/http/validation.ts    JSON/query parsing helpers
 src/http/middleware/      API-key auth
-src/http/routes/          Route modules
+src/http/routes/          Route modules (health, workouts, exercises, telegram)
+src/telegram/             Telegram Bot API client
 src/domain/               Domain types, no infrastructure imports
-src/db/                   D1 repositories
+src/db/                   D1 repositories (workouts, exercises, inbox)
 migrations/               SQL migrations (plain SQL, applied in order)
 test/                     Vitest tests (run in workerd, real D1)
 wrangler.jsonc            Worker configuration and D1 binding

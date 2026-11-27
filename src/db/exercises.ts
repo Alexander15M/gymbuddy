@@ -23,12 +23,16 @@ export interface ListExercisesOptions extends PageOptions {
   search?: string;
 }
 
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
 export function exercisesRepository(db: D1Database) {
   return {
     async list(options: ListExercisesOptions): Promise<Page<Exercise>> {
       const search = options.search?.trim();
-      const where = search ? "WHERE canonical_name LIKE ?" : "";
-      const params = search ? [`%${search}%`] : [];
+      const where = search ? "WHERE canonical_name LIKE ? ESCAPE '\\'" : "";
+      const params = search ? [`%${escapeLike(search)}%`] : [];
 
       const [rows, count] = await db.batch<ExerciseRow>([
         db

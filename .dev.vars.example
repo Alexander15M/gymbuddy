@@ -3,3 +3,8 @@
 # Required by all private API endpoints. Any long random string locally.
 # Production: pnpm wrangler secret put API_KEY
 API_KEY=local-dev-key
+
+# Telegram bot webhook configuration (Stage 3).
+TELEGRAM_BOT_TOKEN=replace-with-bot-token
+TELEGRAM_WEBHOOK_SECRET=local-telegram-secret
+TELEGRAM_ALLOWED_USER_ID=123456789
