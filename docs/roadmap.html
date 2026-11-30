@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gym Agent — Project Roadmap</title>
+    <style>
+      :root {
+        --bg: #0b0f17;
+        --surface: #131a26;
+        --surface-2: #192233;
+        --border: #253147;
+        --text: #e6edf7;
+        --muted: #93a4bd;
+        --done: #22c55e;
+        --done-bg: rgba(34, 197, 94, 0.14);
+        --next: #38bdf8;
+        --next-bg: rgba(56, 189, 248, 0.14);
+        --planned: #a78bfa;
+        --planned-bg: rgba(167, 139, 250, 0.14);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.55;
+      }
+
+      main {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 2.5rem 1.25rem 4rem;
+      }
+
+      header {
+        margin-bottom: 2rem;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 1.5rem;
+      }
+
+      h1 {
+        margin: 0 0 0.4rem;
+        font-size: 1.9rem;
+        letter-spacing: -0.02em;
+      }
+
+      .subtitle {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.98rem;
+      }
+
+      .pill-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 1rem;
+      }
+
+      .chip {
+        font-size: 0.8rem;
+        padding: 0.25rem 0.65rem;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--muted);
+      }
+
+      h2 {
+        margin: 2.25rem 0 0.9rem;
+        font-size: 1.2rem;
+        color: var(--text);
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+      }
+
+      .badge {
+        display: inline-block;
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 0.18rem 0.55rem;
+        border-radius: 999px;
+      }
+
+      .badge-done {
+        color: var(--done);
+        background: var(--done-bg);
+      }
+
+      .badge-next {
+        color: var(--next);
+        background: var(--next-bg);
+      }
+
+      .badge-planned {
+        color: var(--planned);
+        background: var(--planned-bg);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+        gap: 0.9rem;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1rem 1.1rem;
+      }
+
+      .card.highlight {
+        border-color: rgba(56, 189, 248, 0.5);
+        background: linear-gradient(180deg, var(--surface-2), var(--surface));
+      }
+
+      .card-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 0.45rem;
+      }
+
+      .stage-num {
+        font-size: 0.78rem;
+        color: var(--muted);
+        font-weight: 600;
+      }
+
+      .card h3 {
+        margin: 0 0 0.45rem;
+        font-size: 1rem;
+      }
+
+      .card p,
+      .card ul {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+
+      .card ul {
+        padding-left: 1.1rem;
+        margin-top: 0.35rem;
+      }
+
+      .card li + li {
+        margin-top: 0.25rem;
+      }
+
+      .constraints {
+        margin-top: 2rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1rem 1.2rem;
+      }
+
+      .constraints ul {
+        margin: 0.5rem 0 0;
+        padding-left: 1.15rem;
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.84em;
+        color: var(--text);
+        background: rgba(255, 255, 255, 0.06);
+        padding: 0.1rem 0.35rem;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Gym Agent — Roadmap</h1>
+        <p class="subtitle">
+          Natural-language Telegram workout logger evolving into a data-backed gym companion on Cloudflare Workers + D1.
+        </p>
+        <div class="pill-row">
+          <span class="chip">V1 (Stages 0–7): Complete</span>
+          <span class="chip">Next: Stage 8 (Kaggle + Synthetic Research)</span>
+          <span class="chip">Cloudflare Free Tier</span>
+        </div>
+      </header>
+
+      <section>
+        <h2>V1 — Core Logger, Bot &amp; Operations <span class="badge badge-done">Done</span></h2>
+        <div class="grid">
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 0</span>
+              <span class="badge badge-done">Done</span>
+            </div>
+            <h3>Worker Setup</h3>
+            <p>Hono routing, <code>/api/v1/health</code>, strict TypeScript, Vitest in <code>workerd</code>.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 1</span>
+              <span class="badge badge-done">Done</span>
+            </div>
+            <h3>D1 Schema &amp; Repositories</h3>
+            <p>Plain SQL migrations, atomic <code>db.batch()</code> writes, canonical exercises, nullable set values.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 2</span>
+              <span class="badge badge-done">Done</span>
+            </div>
+            <h3>REST API &amp; Auth</h3>
+            <p>Versioned workout/exercise CRUD, SHA-256 constant-time <code>X-API-Key</code> auth, Zod validation.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 3</span>
+              <span class="badge badge-done">Done</span>
+            </div>
+            <h3>Telegram Webhook</h3>
+            <p>Secret verification, user allowlist (<code>403</code>), 7-day <code>inbox_messages</code> idempotency.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 4</span>
+              <span class="badge badge-done">Done</span>
+            </div>
+            <h3>LLM Extraction</h3>
+            <p>OpenRouter (<code>deepseek/deepseek-chat</code>), versioned prompt, strict Zod schema, no invented values.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 5</span>
+              <span class="badge badge-done">Done</span>
+            </div>
+            <h3>Workout Management</h3>
+            <p>Append, reply-targeted update/delete, clarification follow-ups, drop sets &amp; circuits.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 6</span>
+              <span class="badge badge-done">Done</span>
+            </div>
+            <h3>Historical Queries</h3>
+            <p>Deterministic SQL for date lookups, last session, PRs, weekly sets, and Sunday Spanish companion recap.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 7</span>
+              <span class="badge badge-done">Done</span>
+            </div>
+            <h3>Reliability &amp; Ops</h3>
+            <p>Rate limiting (<code>429</code>), structured JSON logs, daily retention cron, and <code>RUNBOOK.md</code>.</p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>V2 — Gym Companion &amp; Projections <span class="badge badge-next">In Research</span></h2>
+        <div class="grid">
+          <article class="card highlight">
+            <div class="card-head">
+              <span class="stage-num">Stage 8</span>
+              <span class="badge badge-next">Next</span>
+            </div>
+            <h3>Research &amp; Data Calibration</h3>
+            <p>No production code yet — validate math and data gaps locally first.</p>
+            <ul>
+              <li>Backtest on Kaggle strength logs + synthetic edge cases (plateaus, deloads, gaps).</li>
+              <li>History-length ablation (2 / 4 / 8 / 12+ weeks) to set minimum-data gates.</li>
+              <li>Feature ablation (e1RM-only vs. volume/recency vs. damping vs. RPE/bodyweight).</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 9</span>
+              <span class="badge badge-planned">Planned</span>
+            </div>
+            <h3>Analytics &amp; Projections API</h3>
+            <p>Deterministic <strong>Previous / Current / Projected</strong> endpoints.</p>
+            <ul>
+              <li>Apply only schema additions proven in Stage 8 (e.g. <code>user_profile</code>).</li>
+              <li><code>/api/v1/analytics/overview</code> &amp; <code>/exercises/:id</code> with damped e1RM ranges.</li>
+              <li>Normalize <code>kg</code>/<code>lb</code> and separate <code>each hand</code> vs. barbell lifts.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 10</span>
+              <span class="badge badge-planned">Planned</span>
+            </div>
+            <h3>Conversational Companion</h3>
+            <p>Multi-turn Q&amp;A and coaching grounded in deterministic data.</p>
+            <ul>
+              <li><code>chat_messages</code> table with retention TTL.</li>
+              <li>LLM tool-calling over analytics/history endpoints (no hallucinated stats).</li>
+              <li>Telegram + <code>POST /api/v1/chat</code>; calm tone, no medical diagnosis.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="stage-num">Stage 11</span>
+              <span class="badge badge-planned">Planned</span>
+            </div>
+            <h3>Companion App UI (PWA)</h3>
+            <p>Mobile-first frontend on Cloudflare Pages over the Worker API.</p>
+            <ul>
+              <li>Dashboard: Previous vs. Current vs. Projected + muscle balance.</li>
+              <li>Exercise detail: e1RM history chart + projected range.</li>
+              <li>Companion chat interface with CORS + auth.</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section class="constraints">
+        <strong>Standing Constraints</strong>
+        <ul>
+          <li>All statistics and projections are computed deterministically — the LLM only interprets and phrases.</li>
+          <li>Stay within Cloudflare free-tier limits (Workers, D1, Cron Triggers, Pages).</li>
+          <li>Strict TypeScript; <code>src/domain/</code> stays free of infrastructure imports.</li>
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>

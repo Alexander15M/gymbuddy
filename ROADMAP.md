@@ -14,10 +14,14 @@ Working plan for Gym Agent. Stages are built in order; each one is finished, tes
 | 5 | Workout management, corrections, clarification | Done |
 | 6 | Historical queries and analytics | Done |
 | 7 | Reliability, monitoring, retention, docs | Done |
+| 8 | V2 Research: Kaggle + synthetic data calibration | Next |
+| 9 | V2 Analytics & projections API (Previous / Current / Projected) | Not started |
+| 10 | V2 Conversational companion (Q&A, suggestions, chat memory) | Not started |
+| 11 | V2 Companion app UI (PWA) | Not started |
 
 ## Current open items
 
-None. All planned stages (0–7) are complete.
+Next: Stage 8 (download Kaggle strength-log dataset + run local ablation experiments to validate e1RM, projection math, minimum-data gates, and schema gaps before coding V2). While researching, keep logging real workouts in Telegram.
 
 ## Stage 0 — Project initialization
 
@@ -127,6 +131,49 @@ Decisions:
 - Operational runbook (`RUNBOOK.md`) covering deployment, `wrangler tail`/Observability logs, error taxonomy, D1 `wrangler d1 export` backups, and secret rotation.
 
 Acceptance: tests for `deleteExpired`, `X-Request-Id`, `429 rate_limited` + window reset, and `scheduled()` retention cleanup (`test/inbox.test.ts`, `test/operations.test.ts`). Met locally.
+
+---
+
+## V2 — Gym Companion & Projections
+
+V2 turns the logger into a data-backed gym companion. **Core rule:** all statistics, comparisons, and lift projections are computed deterministically from real data — the LLM only interprets questions and phrases advice.
+
+## Stage 8 — Research & Data Calibration (No Production Code)
+
+Objective: test what data we have vs. what we need before committing to schema or projection formulas.
+
+Planned:
+- Run local backtests (gitignored scripts) on 1–2 Kaggle strength-log CSVs + a small synthetic edge-case suite (plateaus, deloads, missed weeks, `kg`/`lb`, `each hand`).
+- History-length ablation: compare 2, 4, 8, and 12+ weeks of prior data to pick a minimum-session gate (e.g. `>= 4` sessions across `>= 3` weeks).
+- Feature-level ablation: compare e1RM-only vs. volume/recency vs. damped trend vs. optional RPE/bodyweight to see which signals actually reduce prediction error.
+- Decide e1RM formula + rep cap (e.g. Epley/Brzycki up to 10–12 reps) and confidence-band calculation.
+
+## Stage 9 — Deterministic Analytics & Projections API
+
+Objective: expose `Previous` / `Current` / `Projected` stats via REST API for both the companion and future UI.
+
+Planned:
+- Apply only schema additions validated by Stage 8 (likely `user_profile` for bodyweight, preferred unit, training goal; optional `rpe` / `set_type` only if backtest shows clear value).
+- Endpoints: `/api/v1/analytics/overview` and `/api/v1/analytics/exercises/:id` returning previous window, current window, and damped projected e1RM range (or `insufficient_data` below the gate).
+- Unit normalization (`kg` ↔ `lb`) and strict separation of `each hand` vs. barbell/machine sets.
+
+## Stage 10 — Conversational Companion (Q&A & Suggestions)
+
+Objective: multi-turn Q&A and coaching grounded in deterministic data.
+
+Planned:
+- Add `chat_messages` table with retention TTL for short-term conversation context.
+- LLM tool-calling over deterministic backend queries (`getExerciseHistory`, `getProjection`, `getWeeklyBalance`, `getRecentWorkouts`) — never raw hallucinated stats.
+- Support both Telegram and `POST /api/v1/chat`.
+- Guardrails: Spanish/English matching user, calm non-Duolingo tone, training suggestions only (no medical/injury diagnosis).
+
+## Stage 11 — Companion App UI (PWA)
+
+Objective: mobile-friendly frontend over the Worker API.
+
+Planned:
+- Lightweight PWA (Cloudflare Pages, free tier) with CORS + API-key or Cloudflare Access auth.
+- Three core views: Dashboard (`Previous` / `Current` / `Projected` + muscle balance), Exercise Detail (e1RM trend + projected band), and Companion Chat.
 
 ## Standing constraints
 
