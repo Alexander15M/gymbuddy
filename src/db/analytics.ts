@@ -2,6 +2,8 @@ import type {
   AnalyticsQueryResult,
   HeaviestLiftRecord,
   LastExerciseSession,
+  MuscleGroupSets,
+  WeeklyReport,
   WeeklySetsByExercise,
   WeeklySetsSummary,
   WorkoutQuery,
@@ -198,12 +200,54 @@ export function analyticsRepository(db: D1Database) {
     const totalSets = byExercise.reduce((sum, row) => sum + row.sets, 0);
     const workoutCount = workoutCountResult.results[0]?.workout_count ?? 0;
 
+    const muscleTotals = new Map<string, number>();
+    for (const row of byExercise) {
+      const group = row.muscleGroup?.trim().toLowerCase() || "unspecified";
+      muscleTotals.set(group, (muscleTotals.get(group) ?? 0) + row.sets);
+    }
+    const byMuscleGroup: MuscleGroupSets[] = [...muscleTotals.entries()]
+      .map(([muscleGroup, sets]) => ({ muscleGroup, sets }))
+      .sort((a, b) => b.sets - a.sets || a.muscleGroup.localeCompare(b.muscleGroup));
+
     return {
       fromDate: options.fromDate,
       toDate: options.toDate,
       workoutCount,
       totalSets,
       byExercise,
+      byMuscleGroup,
+    };
+  }
+
+  async function weeklyReport(referenceDate: string): Promise<WeeklyReport> {
+    const currentRange = isoWeekRange(referenceDate);
+    const prevRefDate = new Date(
+      new Date(`${currentRange.fromDate}T00:00:00.000Z`).getTime() - 86_400_000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    const prevRange = isoWeekRange(prevRefDate);
+
+    const [currentWeek, prevFull] = await Promise.all([
+      weeklySets({
+        fromDate: currentRange.fromDate,
+        toDate: currentRange.toDate,
+      }),
+      weeklySets({
+        fromDate: prevRange.fromDate,
+        toDate: prevRange.toDate,
+      }),
+    ]);
+
+    return {
+      currentWeek,
+      previousWeek: {
+        fromDate: prevFull.fromDate,
+        toDate: prevFull.toDate,
+        workoutCount: prevFull.workoutCount,
+        totalSets: prevFull.totalSets,
+        byMuscleGroup: prevFull.byMuscleGroup,
+      },
     };
   }
 
@@ -211,6 +255,7 @@ export function analyticsRepository(db: D1Database) {
     lastExerciseSession,
     heaviestLift,
     weeklySets,
+    weeklyReport,
 
     async runQuery(
       query: WorkoutQuery,

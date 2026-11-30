@@ -45,6 +45,8 @@ All log entries are single-line JSON without headers, query strings, secrets, or
 | `http_request` | `info` / `warn` / `error` | `requestId`, `method`, `path`, `status`, `durationMs` | Completed HTTP request (`X-Request-Id` header matches `requestId`) |
 | `telegram_webhook_failed` | `error` | `stage` (`extraction` \| `persistence` \| `telegram_reply`), `name`, `detail?` | Telegram ingestion failure; `inbox_messages.status` is marked `failed` |
 | `retention_cleanup` | `info` | `deleted` | Daily cron purge count for expired `inbox_messages` |
+| `weekly_summary_sent` | `info` | `workouts`, `totalSets` | Weekly Spanish companion summary sent to Telegram |
+| `weekly_summary_skipped` | `info` / `warn` | `reason` | Weekly summary skipped (`disabled` or `misconfigured`) |
 | `unhandled` | `error` | `name` | Uncaught error converted to `500 internal_error` |
 
 ## 3. Error Taxonomy
@@ -70,14 +72,16 @@ Lightweight per-isolate fixed-window limits run with zero extra infrastructure:
 - Telegram webhook (`/telegram/webhook`): **60 requests / 60s** per client IP.
 - Health (`/api/v1/health`): unrestricted.
 
-## 5. Retention Cleanup
+## 5. Scheduled Jobs (Retention & Weekly Summary)
 
-- `inbox_messages.expires_at` is set to **7 days** after ingestion.
-- A Cloudflare Cron Trigger (`0 3 * * *` in `wrangler.jsonc`, daily at 03:00 UTC) executes `scheduled()` → `runRetentionCleanup()` to delete rows where `expires_at <= now`.
-- Manual purge if ever needed:
+- **Retention cleanup (`0 3 * * *`, daily 03:00 UTC):** deletes `inbox_messages` rows where `expires_at <= now` (7-day retention).
+  Manual purge if ever needed:
   ```sh
   pnpm wrangler d1 execute gym-agent --remote --command "DELETE FROM inbox_messages WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now');"
   ```
+- **Weekly companion summary (`0 22 * * 0`, Sunday 6:00 PM UTC-4):** compiles deterministic weekly stats (workouts, sets, muscle groups, previous-week comparison) and sends a brief Spanish summary to `TELEGRAM_ALLOWED_USER_ID`.
+  - **Change day/time:** edit the second cron expression in `wrangler.jsonc` (`triggers.crons`) and run `pnpm release` (any cron other than `0 3 * * *` runs the weekly summary).
+  - **Pause/resume or change timezone without code edits:** set `WEEKLY_SUMMARY_ENABLED` (`"true"` / `"false"`) and `WEEKLY_SUMMARY_TIMEZONE_OFFSET` (e.g. `"-4"`) in `wrangler.jsonc` or Cloudflare **Settings → Variables and Secrets**.
 
 ## 6. Backup & Export Strategy
 

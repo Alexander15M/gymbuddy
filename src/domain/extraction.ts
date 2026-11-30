@@ -1,4 +1,8 @@
-import type { AnalyticsQueryResult, WorkoutQuery } from "./analytics";
+import type {
+  AnalyticsQueryResult,
+  WeeklyReport,
+  WorkoutQuery,
+} from "./analytics";
 import type { WeightUnit, Workout } from "./workout";
 
 export type ExtractionStatus =
@@ -57,4 +61,5 @@ export interface PhraseQueryAnswerContext {
 export interface WorkoutExtractor {
   extract(ctx: ExtractWorkoutContext): Promise<WorkoutExtractionResult>;
   phraseQueryAnswer?(ctx: PhraseQueryAnswerContext): Promise<string>;
+  phraseWeeklySummary?(report: WeeklyReport): Promise<string>;
 }

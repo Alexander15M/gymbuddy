@@ -7,7 +7,11 @@
 		"enabled": true
 	},
 	"triggers": {
-		"crons": ["0 3 * * *"]
+		"crons": ["0 3 * * *", "0 22 * * 0"]
+	},
+	"vars": {
+		"WEEKLY_SUMMARY_ENABLED": "true",
+		"WEEKLY_SUMMARY_TIMEZONE_OFFSET": "-4"
 	},
 	"d1_databases": [
 		{

@@ -11,6 +11,9 @@ import {
   type WorkoutExtractorFactory,
 } from "./http/routes/telegram";
 import { workouts } from "./http/routes/workouts";
+import { runWeeklySummary } from "./telegram/weeklySummary";
+
+export const RETENTION_CRON = "0 3 * * *";
 
 export interface AppDeps {
   createTelegramClient?: TelegramClientFactory;
@@ -77,10 +80,14 @@ const app = createApp();
 export default {
   fetch: app.fetch,
   async scheduled(
-    _controller: ScheduledController,
+    controller: ScheduledController,
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
-    ctx.waitUntil(runRetentionCleanup(env.DB));
+    if (!controller.cron || controller.cron === RETENTION_CRON) {
+      ctx.waitUntil(runRetentionCleanup(env.DB));
+      return;
+    }
+    ctx.waitUntil(runWeeklySummary(env));
   },
 };

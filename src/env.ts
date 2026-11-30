@@ -11,6 +11,10 @@ interface AppSecrets {
   OPENROUTER_API_KEY: string;
   /** Optional OpenRouter model slug override (defaults to deepseek/deepseek-chat). */
   LLM_MODEL?: string;
+  /** Toggle weekly Telegram summary cron ("true" | "false", default "true"). */
+  WEEKLY_SUMMARY_ENABLED?: string;
+  /** UTC hour offset for weekly summary date calculation (e.g. "-4" for UTC-4). */
+  WEEKLY_SUMMARY_TIMEZONE_OFFSET?: string;
 }
 
 interface Env extends AppSecrets {}

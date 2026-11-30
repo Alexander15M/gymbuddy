@@ -39,12 +39,29 @@ export interface WeeklySetsByExercise {
   totalReps: number;
 }
 
+export interface MuscleGroupSets {
+  muscleGroup: string;
+  sets: number;
+}
+
 export interface WeeklySetsSummary {
   fromDate: string;
   toDate: string;
   workoutCount: number;
   totalSets: number;
   byExercise: WeeklySetsByExercise[];
+  byMuscleGroup: MuscleGroupSets[];
+}
+
+export interface WeeklyReport {
+  currentWeek: WeeklySetsSummary;
+  previousWeek: {
+    fromDate: string;
+    toDate: string;
+    workoutCount: number;
+    totalSets: number;
+    byMuscleGroup: MuscleGroupSets[];
+  };
 }
 
 export type AnalyticsQueryResult =

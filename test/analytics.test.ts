@@ -140,6 +140,20 @@ describe("analyticsRepository", () => {
         { canonicalName: "Bench Press", muscleGroup: "chest", sets: 3, totalReps: 30 },
         { canonicalName: "Squat", muscleGroup: "legs", sets: 2, totalReps: 10 },
       ]);
+      expect(weekly.summary.byMuscleGroup).toEqual([
+        { muscleGroup: "chest", sets: 3 },
+        { muscleGroup: "legs", sets: 2 },
+      ]);
     }
+
+    // 5. weeklyReport compares current week (Nov 23..29) vs previous week (Nov 16..22)
+    const report = await analytics.weeklyReport("2026-11-29");
+    expect(report.currentWeek.workoutCount).toBe(2);
+    expect(report.currentWeek.totalSets).toBe(5);
+    expect(report.previousWeek.workoutCount).toBe(1);
+    expect(report.previousWeek.totalSets).toBe(2);
+    expect(report.previousWeek.byMuscleGroup).toEqual([
+      { muscleGroup: "chest", sets: 2 },
+    ]);
   });
 });

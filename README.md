@@ -233,6 +233,8 @@ curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
 | `TELEGRAM_ALLOWED_USER_ID` | yes | secret | Numeric Telegram user ID allowed to use the bot |
 | `OPENROUTER_API_KEY` | yes | secret | OpenRouter API key for LLM workout extraction |
 | `LLM_MODEL` | no | var/secret | Optional OpenRouter model slug (default `deepseek/deepseek-chat`) |
+| `WEEKLY_SUMMARY_ENABLED` | no | var | Enable/disable the Sunday Spanish companion summary (`true` \| `false`, default `true`) |
+| `WEEKLY_SUMMARY_TIMEZONE_OFFSET` | no | var | UTC hour offset for the weekly summary date window (default `-4` for UTC-4) |
 
 Local: copy `.dev.vars.example` to `.dev.vars` and fill in values (gitignored). Production:
 

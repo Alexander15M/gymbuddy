@@ -1,3 +1,4 @@
+import type { WeeklyReport } from "../domain/analytics";
 import type {
   ExtractWorkoutContext,
   PhraseQueryAnswerContext,
@@ -9,6 +10,8 @@ import {
   buildExtractionUserPrompt,
   buildQueryAnswerSystemPrompt,
   buildQueryAnswerUserPrompt,
+  buildWeeklySummarySystemPrompt,
+  buildWeeklySummaryUserPrompt,
 } from "./prompt";
 import { parseExtractionResult } from "./validate";
 
@@ -96,6 +99,35 @@ export function createOpenRouterExtractor(
               role: "user",
               content: buildQueryAnswerUserPrompt(ctx.question, ctx.result),
             },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`OpenRouter request failed with HTTP ${response.status}`);
+      }
+
+      const payload = (await response.json()) as OpenRouterResponse;
+      const content = payload.choices?.[0]?.message?.content?.trim();
+      if (!content) {
+        throw new Error("OpenRouter returned an empty response");
+      }
+      return content;
+    },
+
+    async phraseWeeklySummary(report: WeeklyReport): Promise<string> {
+      const response = await fetchImpl(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.3,
+          messages: [
+            { role: "system", content: buildWeeklySummarySystemPrompt() },
+            { role: "user", content: buildWeeklySummaryUserPrompt(report) },
           ],
         }),
       });

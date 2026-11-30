@@ -1,4 +1,4 @@
-import type { AnalyticsQueryResult } from "../domain/analytics";
+import type { AnalyticsQueryResult, WeeklyReport } from "../domain/analytics";
 import type { Workout } from "../domain/workout";
 
 export const EXTRACTION_PROMPT_VERSION = "v4";
@@ -61,7 +61,7 @@ export function buildExtractionSystemPrompt(): string {
     "5. Drop sets ('drop set', 'descarga', 'bajada'): expand each weight drop into its own set object and tag the dropped set(s) with notes: 'drop set'.",
     "6. Circuits and supersets ('circuit', 'circuito', 'superset', 'superserie', 'N rounds of A, B, C'): expand each exercise to have one set per round and set notes to 'circuit' or 'superset' on the workout or sets.",
     "7. Distinguish per-dumbbell vs combined weight: e.g. '15kg each' / '15kg cada mano' / '15kg db' -> weight: 15, weightUnit: 'kg', notes: 'each hand'; '30kg total' -> notes: 'total'.",
-    "8. Normalize typos and common gym aliases into clean canonical exercise names (e.g. 'bb bench' / 'press de banca' -> 'Bench Press', 'ohp' -> 'Overhead Press', 'rdl' -> 'Romanian Deadlift', 'sentadilla' -> 'Squat').",
+    "8. Normalize typos and common gym aliases into clean canonical exercise names (e.g. 'bb bench' / 'press de banca' -> 'Bench Press', 'ohp' -> 'Overhead Press', 'rdl' -> 'Romanian Deadlift', 'sentadilla' -> 'Squat'). Set `muscleGroup` to one of: 'chest', 'back', 'shoulders', 'arms', 'legs', 'core', 'full_body', 'cardio', or null if unclear.",
     "9. If an exercise mentions a name/weight with NO reps and NO set count (e.g. 'incline press 20kg', 'ress inclinado 20kg'), return status 'needs_clarification' with a short clarificationQuestion asking for sets and reps instead of saving reps: null.",
     "10. If the message is not a workout log, management command, or workout history question (e.g. greeting or unrelated chat), return status 'not_a_workout', action 'create', workout: null, query: null.",
     "11. If the message is ambiguous (e.g. 'delete' when no target workout is provided), return status 'needs_clarification', low confidence, and a short clarificationQuestion.",
@@ -84,6 +84,22 @@ export function buildQueryAnswerUserPrompt(
   result: AnalyticsQueryResult,
 ): string {
   return `User question: ${question}\n\nDatabase result JSON:\n${JSON.stringify(result)}`;
+}
+
+export function buildWeeklySummarySystemPrompt(): string {
+  return [
+    "Eres un compañero de gimnasio práctico y relajado. Escribes un resumen semanal breve en español para Telegram.",
+    "Reglas:",
+    "1. Usa SOLO los datos del JSON. NUNCA inventes ejercicios, series, pesos ni fechas.",
+    "2. Tono natural, directo y de apoyo. CERO culpa, cero presión, nada estilo Duolingo ni frases exageradas.",
+    "3. Si `currentWeek.workoutCount` es 0: menciónalo de forma breve y tranquila (por ejemplo, que no hubo entrenamientos registrados esta semana y que cuando retome aquí estás para llevar el registro). No regañes ni insistas.",
+    "4. Si hubo entrenamientos: resume sesiones, series totales y distribución por grupo muscular (y compara brevemente con `previousWeek` si tiene datos). Agrega 1 o 2 sugerencias concretas solo si hay un desbalance claro (por ejemplo, mucho tren superior y poca pierna o espalda).",
+    "5. Texto plano y corto (máximo ~6-8 líneas), fácil de leer en Telegram.",
+  ].join("\n");
+}
+
+export function buildWeeklySummaryUserPrompt(report: WeeklyReport): string {
+  return `Datos semanales (JSON):\n${JSON.stringify(report)}`;
 }
 
 export function buildExtractionUserPrompt(
