@@ -56,14 +56,28 @@ const extractedWorkoutSchema = z.object({
   exercises: z.array(extractedExerciseSchema).max(50),
 });
 
+const workoutQuerySchema = z.object({
+  type: z.enum([
+    "workouts_by_date",
+    "last_session",
+    "heaviest_lift",
+    "weekly_sets",
+  ]),
+  exerciseName: nullableText(200),
+  workoutType: nullableText(100),
+  fromDate: nullableDate,
+  toDate: nullableDate,
+});
+
 export const extractionResultSchema = z.object({
   status: z.enum(["extracted", "needs_clarification", "not_a_workout"]),
   action: z
-    .enum(["create", "append", "update", "delete"])
+    .enum(["create", "append", "update", "delete", "query"])
     .optional()
     .default("create"),
   confidence: z.number().min(0).max(1),
   workout: extractedWorkoutSchema.nullable().optional().transform((v) => v ?? null),
+  query: workoutQuerySchema.nullable().optional().transform((v) => v ?? null),
   clarificationQuestion: nullableText(500),
 });
 

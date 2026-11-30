@@ -4,7 +4,7 @@ Standalone microservice that turns natural-language gym messages (via Telegram) 
 
 Stack: TypeScript, Cloudflare Workers, Hono, D1, Vitest.
 
-Status: **Stage 5** (REST API, Telegram webhook ingestion, OpenRouter LLM extraction, and conversational workout management). Historical analytics follows in Stage 6. Stage status, decisions, and open items: [ROADMAP.md](./ROADMAP.md).
+Status: **Complete (Stages 0–7)** — REST API, Telegram webhook ingestion, OpenRouter LLM extraction, conversational workout management, deterministic SQL historical queries, and operational hardening. Stage status and decisions: [ROADMAP.md](./ROADMAP.md).
 
 ## Requirements
 
@@ -213,7 +213,7 @@ curl -s -X POST -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
 - Verifies `X-Telegram-Bot-Api-Secret-Token` against `TELEGRAM_WEBHOOK_SECRET` using constant-time comparison (`401 unauthorized` on mismatch, `500 server_misconfigured` if Telegram settings are missing).
 - Enforces `TELEGRAM_ALLOWED_USER_ID` (`403 forbidden` for unauthorized or missing senders, without persisting or replying).
 - Inserts into `inbox_messages` (`status: "processing"`, 7-day `expires_at`) before replying. Duplicate `telegram_update_id` values return `200 OK` with `{ "data": { "status": "duplicate" } }` and do not re-reply.
-- Replies via Telegram Bot API only after persistence succeeds: text messages are parsed by the OpenRouter LLM extractor to create (`saved`), append/correct (`updated`), or delete (`deleted`) workouts, or request clarification (`clarification_needed` / `ignored_non_workout`). Reply to a specific bot confirmation or user message to target that workout; standalone new workouts are never merged by date alone. Non-text messages receive a text-only prompt (`unsupported`), and non-message updates from the allowed user return `ignored`.
+- Replies via Telegram Bot API only after persistence succeeds: text messages are parsed by the OpenRouter LLM extractor to create (`saved`), append/correct (`updated`), delete (`deleted`), or query (`answered` via deterministic SQL) workouts, or request clarification (`clarification_needed` / `ignored_non_workout`). Reply to a specific bot confirmation or user message to target that workout; standalone new workouts are never merged by date alone. Non-text messages receive a text-only prompt (`unsupported`), and non-message updates from the allowed user return `ignored`.
 
 Register the webhook with Telegram:
 
@@ -264,7 +264,7 @@ src/http/routes/          Route modules (health, workouts, exercises, telegram)
 src/llm/                  OpenRouter extractor, versioned prompt, Zod validation
 src/telegram/             Telegram Bot API client
 src/domain/               Domain types, no infrastructure imports
-src/db/                   D1 repositories (workouts, exercises, inbox, sessions)
+src/db/                   D1 repositories (workouts, exercises, inbox, sessions, analytics)
 migrations/               SQL migrations (plain SQL, applied in order)
 test/                     Vitest tests (run in workerd, real D1)
 RUNBOOK.md                Deployment, monitoring, retention, and backup runbook

@@ -1,3 +1,4 @@
+import type { AnalyticsQueryResult, WorkoutQuery } from "./analytics";
 import type { WeightUnit, Workout } from "./workout";
 
 export type ExtractionStatus =
@@ -5,7 +6,12 @@ export type ExtractionStatus =
   | "needs_clarification"
   | "not_a_workout";
 
-export type ExtractionAction = "create" | "append" | "update" | "delete";
+export type ExtractionAction =
+  | "create"
+  | "append"
+  | "update"
+  | "delete"
+  | "query";
 
 export interface ExtractedSet {
   reps: number | null;
@@ -33,6 +39,7 @@ export interface WorkoutExtractionResult {
   action?: ExtractionAction;
   confidence: number;
   workout: ExtractedWorkout | null;
+  query?: WorkoutQuery | null;
   clarificationQuestion: string | null;
 }
 
@@ -42,6 +49,12 @@ export interface ExtractWorkoutContext {
   targetWorkout?: Workout | null;
 }
 
+export interface PhraseQueryAnswerContext {
+  question: string;
+  result: AnalyticsQueryResult;
+}
+
 export interface WorkoutExtractor {
   extract(ctx: ExtractWorkoutContext): Promise<WorkoutExtractionResult>;
+  phraseQueryAnswer?(ctx: PhraseQueryAnswerContext): Promise<string>;
 }

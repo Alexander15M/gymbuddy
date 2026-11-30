@@ -1,6 +1,7 @@
+import type { AnalyticsQueryResult } from "../domain/analytics";
 import type { Workout } from "../domain/workout";
 
-export const EXTRACTION_PROMPT_VERSION = "v3";
+export const EXTRACTION_PROMPT_VERSION = "v4";
 
 export function buildExtractionSystemPrompt(): string {
   return [
@@ -9,7 +10,7 @@ export function buildExtractionSystemPrompt(): string {
     "Output ONLY a single JSON object with this exact shape:",
     "{",
     '  "status": "extracted" | "needs_clarification" | "not_a_workout",',
-    '  "action": "create" | "append" | "update" | "delete",',
+    '  "action": "create" | "append" | "update" | "delete" | "query",',
     '  "confidence": number (0.0 to 1.0),',
     '  "workout": {',
     '    "workoutDate": "YYYY-MM-DD" | null,',
@@ -31,6 +32,13 @@ export function buildExtractionSystemPrompt(): string {
     "      }",
     "    ]",
     "  } | null,",
+    '  "query": {',
+    '    "type": "workouts_by_date" | "last_session" | "heaviest_lift" | "weekly_sets",',
+    '    "exerciseName": string | null,',
+    '    "workoutType": string | null,',
+    '    "fromDate": "YYYY-MM-DD" | null,',
+    '    "toDate": "YYYY-MM-DD" | null',
+    "  } | null,",
     '  "clarificationQuestion": string | null',
     "}",
     "",
@@ -39,6 +47,11 @@ export function buildExtractionSystemPrompt(): string {
     '- "append": ONLY use when the user uses explicit additive phrasing (e.g. "also", "add", "también", "además", "agrega") to add exercises or sets to the target workout. Put ONLY the new exercises/sets to append in `workout.exercises`.',
     '- "update": user is correcting or editing the target workout (e.g. "actually bench was 45kg", "perdón, fue 45kg", "change type to push"). Return the FULL corrected `workout` (preserving unchanged exercises/sets from the target workout).',
     '- "delete": user wants to delete the target workout (e.g. "delete that", "borra esto", "remove last workout"). Set `workout: null`.',
+    '- "query": user is asking about their workout history or stats (e.g. "what was my workout today?", "¿qué entrené ayer?", "last bench press?", "heaviest squat?", "how many sets this week?"). Set `status: "extracted"`, `workout: null`, and populate `query`:',
+    '  - "workouts_by_date": workouts on a date or date range (set fromDate/toDate relative to message date; null defaults to today).',
+    '  - "last_session": most recent workout or most recent session for a specific exerciseName or workoutType.',
+    '  - "heaviest_lift": heaviest recorded weight (optionally filtered by normalized exerciseName).',
+    '  - "weekly_sets": set counts per exercise for a week/range (null fromDate/toDate defaults to current week).',
     "",
     "Rules:",
     "1. NEVER invent reps, weight, weightUnit, or workoutDate. Use null when unknown.",
@@ -50,9 +63,27 @@ export function buildExtractionSystemPrompt(): string {
     "7. Distinguish per-dumbbell vs combined weight: e.g. '15kg each' / '15kg cada mano' / '15kg db' -> weight: 15, weightUnit: 'kg', notes: 'each hand'; '30kg total' -> notes: 'total'.",
     "8. Normalize typos and common gym aliases into clean canonical exercise names (e.g. 'bb bench' / 'press de banca' -> 'Bench Press', 'ohp' -> 'Overhead Press', 'rdl' -> 'Romanian Deadlift', 'sentadilla' -> 'Squat').",
     "9. If an exercise mentions a name/weight with NO reps and NO set count (e.g. 'incline press 20kg', 'ress inclinado 20kg'), return status 'needs_clarification' with a short clarificationQuestion asking for sets and reps instead of saving reps: null.",
-    "10. If the message is not a workout log or management command (e.g. greeting or unrelated chat), return status 'not_a_workout', action 'create', and workout: null.",
+    "10. If the message is not a workout log, management command, or workout history question (e.g. greeting or unrelated chat), return status 'not_a_workout', action 'create', workout: null, query: null.",
     "11. If the message is ambiguous (e.g. 'delete' when no target workout is provided), return status 'needs_clarification', low confidence, and a short clarificationQuestion.",
   ].join("\n");
+}
+
+export function buildQueryAnswerSystemPrompt(): string {
+  return [
+    "You are a concise gym log assistant.",
+    "Answer the user's question in the SAME language they asked (English or Spanish) using ONLY the provided JSON data.",
+    "Rules:",
+    "1. NEVER invent workouts, exercises, weights, reps, or dates not present in the JSON.",
+    "2. If the JSON shows no matching workouts/records, say so clearly and briefly.",
+    "3. Keep the reply short, plain text (suitable for Telegram).",
+  ].join("\n");
+}
+
+export function buildQueryAnswerUserPrompt(
+  question: string,
+  result: AnalyticsQueryResult,
+): string {
+  return `User question: ${question}\n\nDatabase result JSON:\n${JSON.stringify(result)}`;
 }
 
 export function buildExtractionUserPrompt(

@@ -1,7 +1,9 @@
 import { Hono } from "hono";
+import { analyticsRepository } from "../../db/analytics";
 import { inboxRepository } from "../../db/inbox";
 import { telegramSessionsRepository } from "../../db/sessions";
 import { workoutsRepository } from "../../db/workouts";
+import type { AnalyticsQueryResult } from "../../domain/analytics";
 import type { WorkoutExtractor } from "../../domain/extraction";
 import type { Workout, WorkoutSet } from "../../domain/workout";
 import { createOpenRouterExtractor } from "../../llm/openrouter";
@@ -64,6 +66,70 @@ function formatWorkoutReply(verb: "Saved" | "Updated", workout: Workout): string
     return `- ${exercise.canonicalName}: ${sets}`;
   });
   return [header, ...lines].join("\n");
+}
+
+function formatQueryFallback(result: AnalyticsQueryResult): string {
+  switch (result.type) {
+    case "workouts_by_date": {
+      if (result.workouts.length === 0) {
+        return result.fromDate === result.toDate
+          ? `No workouts logged on ${result.fromDate}.`
+          : `No workouts logged from ${result.fromDate} to ${result.toDate}.`;
+      }
+      return result.workouts
+        .map((w) => {
+          const lines = w.exercises.map(
+            (e) =>
+              `- ${e.canonicalName}: ${e.sets.length > 0 ? e.sets.map(formatSet).join(", ") : "no sets"}`,
+          );
+          return [`${w.workoutType} (${w.workoutDate}):`, ...lines].join("\n");
+        })
+        .join("\n\n");
+    }
+
+    case "last_session": {
+      if (result.exerciseSession) {
+        const s = result.exerciseSession;
+        const sets = s.sets.map(formatSet).join(", ") || "no sets";
+        return `Last ${s.canonicalName} (${s.workoutDate}): ${sets}`;
+      }
+      if (!result.workout) return "No previous workouts found.";
+      const lines = result.workout.exercises.map(
+        (e) =>
+          `- ${e.canonicalName}: ${e.sets.length > 0 ? e.sets.map(formatSet).join(", ") : "no sets"}`,
+      );
+      return [
+        `Last ${result.workout.workoutType} workout (${result.workout.workoutDate}):`,
+        ...lines,
+      ].join("\n");
+    }
+
+    case "heaviest_lift": {
+      const top = result.records[0];
+      if (!top) {
+        return result.exerciseName
+          ? `No weighted sets found for ${result.exerciseName}.`
+          : "No weighted sets found yet.";
+      }
+      const unit = top.weightUnit ? ` ${top.weightUnit}` : "";
+      const reps = top.reps !== null ? ` for ${top.reps} reps` : "";
+      return `Heaviest ${top.canonicalName}: ${top.weight}${unit}${reps} (${top.workoutDate}).`;
+    }
+
+    case "weekly_sets": {
+      const s = result.summary;
+      if (s.totalSets === 0) {
+        return `No sets logged from ${s.fromDate} to ${s.toDate}.`;
+      }
+      const lines = s.byExercise.map(
+        (e) => `- ${e.canonicalName}: ${e.sets} sets (${e.totalReps} reps)`,
+      );
+      return [
+        `Weekly sets (${s.fromDate} to ${s.toDate}): ${s.totalSets} sets across ${s.workoutCount} workout(s)`,
+        ...lines,
+      ].join("\n");
+    }
+  }
 }
 
 function defaultExtractorFactory(env: Env): WorkoutExtractor {
@@ -181,13 +247,46 @@ export function createTelegramRoutes(
         : text;
       const effectiveDate = session?.pendingClarificationDate ?? messageDate;
 
-      const extraction = await extractorFactory(c.env).extract({
+      const extractor = extractorFactory(c.env);
+      const extraction = await extractor.extract({
         messageText: effectiveText,
         messageDate: effectiveDate,
         targetWorkout,
       });
 
       const action = extraction.action ?? "create";
+
+      if (action === "query" && extraction.query) {
+        if (session?.pendingClarificationText) {
+          await sessions.clearPendingClarification(message.chat.id);
+        }
+        stage = "persistence";
+        const result = await analyticsRepository(c.env.DB).runQuery(
+          extraction.query,
+          effectiveDate,
+        );
+        let answer = formatQueryFallback(result);
+        if (extractor.phraseQueryAnswer) {
+          try {
+            answer = await extractor.phraseQueryAnswer({
+              question: text,
+              result,
+            });
+          } catch {
+            // Fall back to deterministic formatting if phrasing fails.
+          }
+        }
+        stage = "telegram_reply";
+        const sent = await client.sendMessage(
+          message.chat.id,
+          answer,
+          message.message_id,
+        );
+        await inbox.markProcessed(created.record.id, {
+          botMessageId: sent?.messageId ?? null,
+        });
+        return ok(c, { status: "answered", queryType: extraction.query.type });
+      }
 
       if (extraction.status === "not_a_workout") {
         if (session?.pendingClarificationText) {

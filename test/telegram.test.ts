@@ -596,6 +596,61 @@ describe("POST /telegram/webhook", () => {
       targetWorkout: null,
     });
   });
+
+  it("answers historical workout queries using deterministic SQL data", async () => {
+    await workoutsRepository(env.DB).create({
+      workoutDate: "2023-11-14",
+      workoutType: "push",
+      exercises: [
+        {
+          name: "Bench Press",
+          sets: [
+            { reps: 10, weight: 40, weightUnit: "kg" },
+            { reps: 8, weight: 50, weightUnit: "kg" },
+          ],
+        },
+      ],
+    });
+
+    const { app, sendMessage } = createFakeTelegram({
+      status: "extracted",
+      action: "query",
+      confidence: 0.96,
+      workout: null,
+      query: {
+        type: "heaviest_lift",
+        exerciseName: "Bench Press",
+        workoutType: null,
+        fromDate: null,
+        toDate: null,
+      },
+      clarificationQuestion: null,
+    });
+
+    const res = await postWebhook(
+      app,
+      makeTextUpdate({
+        update_id: 8301,
+        message: {
+          message_id: 40,
+          from: { id: ALLOWED_USER_ID },
+          chat: { id: 9001, type: "private" },
+          date: 1700000000,
+          text: "what is my heaviest bench press?",
+        },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: { status: "answered", queryType: "heaviest_lift" },
+    });
+    expect(sendMessage).toHaveBeenCalledWith(
+      9001,
+      expect.stringContaining("50 kg for 8 reps"),
+      40,
+    );
+  });
 });
 
 describe("createTelegramClient", () => {

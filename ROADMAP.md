@@ -12,12 +12,12 @@ Working plan for Gym Agent. Stages are built in order; each one is finished, tes
 | 3 | Telegram bot, webhook, idempotency, allowlist | Done |
 | 4 | LLM extraction, structured output, Zod validation | Done |
 | 5 | Workout management, corrections, clarification | Done |
-| 6 | Historical queries and analytics | Not started |
+| 6 | Historical queries and analytics | Done |
 | 7 | Reliability, monitoring, retention, docs | Done |
 
 ## Current open items
 
-None. Next: Stage 6 (Historical queries and analytics).
+None. All planned stages (0–7) are complete.
 
 ## Stage 0 — Project initialization
 
@@ -107,7 +107,14 @@ Acceptance: repository tests for `appendExercises` and `replaceById` (`test/work
 
 ## Stage 6 — Historical intelligence
 
-Planned: deterministic SQL for aggregates (last session, heaviest lift, weekly sets); LLM only interprets the question and phrases the answer.
+Objective: deterministic SQL for aggregates (workouts by date, last session, heaviest lift, weekly sets); LLM only interprets the question and phrases the answer.
+
+Decisions:
+- Deterministic SQL analytics repository (`src/db/analytics.ts`, domain types in `src/domain/analytics.ts`) supports `workouts_by_date`, `last_session` (by workout type or exercise name), `heaviest_lift`, and `weekly_sets` (ISO week Monday–Sunday by default).
+- Prompt `v4` (`src/llm/prompt.ts`) and Zod schema (`src/llm/validate.ts`) add `action: "query"` with a typed `query` payload.
+- OpenRouter adapter implements `phraseQueryAnswer()` to phrase replies in the user's language strictly from the SQL JSON result, with a deterministic plain-text fallback (`formatQueryFallback`) if phrasing fails.
+
+Acceptance: repository tests for ISO week ranges and all 4 deterministic SQL queries (`test/analytics.test.ts`), plus webhook integration test for answering a historical query from D1 (`test/telegram.test.ts`). Met locally.
 
 ## Stage 7 — Reliability and operations
 
