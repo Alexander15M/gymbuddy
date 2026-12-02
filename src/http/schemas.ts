@@ -71,6 +71,7 @@ export const listExercisesQuerySchema = z
 
 const telegramUserSchema = z.object({
   id: z.number().int(),
+  username: z.string().optional(),
 });
 
 const telegramChatSchema = z.object({

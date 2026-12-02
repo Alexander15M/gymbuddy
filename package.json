@@ -9,14 +9,21 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "wrangler dev",
-    "release": "wrangler deploy",
-    "types": "wrangler types",
-    "db:migrate:local": "wrangler d1 migrations apply gym-agent --local",
-    "db:migrate:remote": "wrangler d1 migrations apply gym-agent --remote",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:push": "drizzle-kit push",
+    "db:migrate:d1": "tsx scripts/migrate-d1-to-neon.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p test",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "worker:dev": "wrangler dev",
+    "worker:release": "wrangler deploy",
+    "worker:types": "wrangler types",
+    "worker:db:migrate:local": "wrangler d1 migrations apply gym-agent --local",
+    "worker:db:migrate:remote": "wrangler d1 migrations apply gym-agent --remote"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -25,11 +32,22 @@
     ]
   },
   "dependencies": {
+    "@neondatabase/auth": "0.7.0-beta",
+    "@neondatabase/serverless": "^1.2.2",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.13.21",
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.9.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",
     "wrangler": "^4.166.0"

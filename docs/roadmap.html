@@ -189,12 +189,13 @@
       <header>
         <h1>Gym Agent — Roadmap</h1>
         <p class="subtitle">
-          Natural-language Telegram workout logger evolving into a data-backed gym companion on Cloudflare Workers + D1.
+          Natural-language Telegram workout logger evolving into a multi-user Next.js + Neon Postgres gym companion webapp and bot.
         </p>
         <div class="pill-row">
           <span class="chip">V1 (Stages 0–7): Complete</span>
-          <span class="chip">Next: Stage 8 (Kaggle + Synthetic Research)</span>
-          <span class="chip">Cloudflare Free Tier</span>
+          <span class="chip">V2 (Stages 8–10): Complete</span>
+          <span class="chip">Next: Stage 11 (Projection Calibration)</span>
+          <span class="chip">Vercel + Neon Free Tier</span>
         </div>
       </header>
 
@@ -276,61 +277,75 @@
       </section>
 
       <section>
-        <h2>V2 — Gym Companion &amp; Projections <span class="badge badge-next">In Research</span></h2>
+        <h2>V2 — Gym Companion &amp; Projections <span class="badge badge-next">Next Up</span></h2>
         <div class="grid">
-          <article class="card highlight">
+          <article class="card">
             <div class="card-head">
               <span class="stage-num">Stage 8</span>
-              <span class="badge badge-next">Next</span>
+              <span class="badge badge-done">Done</span>
             </div>
-            <h3>Research &amp; Data Calibration</h3>
-            <p>No production code yet — validate math and data gaps locally first.</p>
+            <h3>NeonDB, Drizzle &amp; Next.js Foundation</h3>
+            <p>Unified Next.js (App Router) on Vercel + Neon Postgres, reusing <code>src/domain/</code>, <code>src/llm/</code>, and Telegram logic.</p>
             <ul>
-              <li>Backtest on Kaggle strength logs + synthetic edge cases (plateaus, deloads, gaps).</li>
-              <li>History-length ablation (2 / 4 / 8 / 12+ weeks) to set minimum-data gates.</li>
-              <li>Feature ablation (e1RM-only vs. volume/recency vs. damping vs. RPE/bodyweight).</li>
+              <li>Multi-tenant Drizzle ORM schema (<code>@neondatabase/serverless</code>) with <code>user_id</code> scoping.</li>
+              <li>Include <code>health_daily_metrics</code> &amp; <code>health_workouts</code> tables in Postgres.</li>
+              <li>One-time D1-to-Neon export/import migration script; retire Worker once live.</li>
             </ul>
           </article>
 
           <article class="card">
             <div class="card-head">
               <span class="stage-num">Stage 9</span>
-              <span class="badge badge-planned">Planned</span>
+              <span class="badge badge-done">Done</span>
             </div>
-            <h3>Analytics &amp; Projections API</h3>
-            <p>Deterministic <strong>Previous / Current / Projected</strong> endpoints.</p>
+            <h3>Neon Auth, Invite Gate &amp; Bot Linking</h3>
+            <p>Multi-user auth synced to Neon Postgres with gated bot access.</p>
             <ul>
-              <li>Apply only schema additions proven in Stage 8 (e.g. <code>user_profile</code>).</li>
-              <li><code>/api/v1/analytics/overview</code> &amp; <code>/exercises/:id</code> with damped e1RM ranges.</li>
-              <li>Normalize <code>kg</code>/<code>lb</code> and separate <code>each hand</code> vs. barbell lifts.</li>
+              <li>Neon Auth + invite-only / admin-approved access before bot usage (protects OpenRouter spend).</li>
+              <li>One-click Telegram <code>/start &lt;token&gt;</code> deep link + 6-digit <code>/link &lt;code&gt;</code> fallback.</li>
+              <li>Port webhook, workout management, queries, and crons to Next.js API + Vercel Cron.</li>
             </ul>
           </article>
 
           <article class="card">
             <div class="card-head">
               <span class="stage-num">Stage 10</span>
-              <span class="badge badge-planned">Planned</span>
+              <span class="badge badge-done">Done</span>
             </div>
-            <h3>Conversational Companion</h3>
-            <p>Multi-turn Q&amp;A and coaching grounded in deterministic data.</p>
+            <h3>Dashboard, Editor &amp; Health Webhook</h3>
+            <p>Tonnage stats, browser history editor, and Apple/Google Health ingest.</p>
             <ul>
-              <li><code>chat_messages</code> table with retention TTL.</li>
-              <li>LLM tool-calling over analytics/history endpoints (no hallucinated stats).</li>
-              <li>Telegram + <code>POST /api/v1/chat</code>; calm tone, no medical diagnosis.</li>
+              <li>Total volume / tonnage (<code>sets &times; reps &times; weight</code>) by week, month, and all-time.</li>
+              <li>Workout history view with edit/delete (Telegram remains primary quick logger).</li>
+              <li>Authenticated Health sync webhook for body weight, workouts/calories, sleep/HR/HRV, and steps.</li>
+            </ul>
+          </article>
+
+          <article class="card highlight">
+            <div class="card-head">
+              <span class="stage-num">Stage 11</span>
+              <span class="badge badge-next">Next</span>
+            </div>
+            <h3>Projection Calibration</h3>
+            <p>Offline Kaggle + synthetic backtests to lock forecast math before UI.</p>
+            <ul>
+              <li>Backtest on Kaggle strength logs + synthetic edge cases (plateaus, deloads, gaps).</li>
+              <li>History-length (2 / 4 / 8 / 12+ weeks) and feature ablations (e1RM, tonnage, Health signals).</li>
+              <li>Lock e1RM formula, rep cap, minimum-data gate, and 4–12 week confidence bands.</li>
             </ul>
           </article>
 
           <article class="card">
             <div class="card-head">
-              <span class="stage-num">Stage 11</span>
+              <span class="stage-num">Stage 12</span>
               <span class="badge badge-planned">Planned</span>
             </div>
-            <h3>Companion App UI (PWA)</h3>
-            <p>Mobile-first frontend on Cloudflare Pages over the Worker API.</p>
+            <h3>Lift Projections &amp; AI Coach Chat</h3>
+            <p>Deterministic lift forecasts and grounded multi-turn coaching chat.</p>
             <ul>
-              <li>Dashboard: Previous vs. Current vs. Projected + muscle balance.</li>
-              <li>Exercise detail: e1RM history chart + projected range.</li>
-              <li>Companion chat interface with CORS + auth.</li>
+              <li><code>Previous / Current / Projected</code> lift e1RM &amp; working weight over 4–12 weeks.</li>
+              <li>Webapp + Telegram coach chat with <code>chat_messages</code> TTL and deterministic tool-calling.</li>
+              <li>Calm ES/EN tone grounded in workouts, tonnage, projections, and Health recovery.</li>
             </ul>
           </article>
         </div>
@@ -339,8 +354,8 @@
       <section class="constraints">
         <strong>Standing Constraints</strong>
         <ul>
-          <li>All statistics and projections are computed deterministically — the LLM only interprets and phrases.</li>
-          <li>Stay within Cloudflare free-tier limits (Workers, D1, Cron Triggers, Pages).</li>
+          <li>All statistics, tonnage, and lift projections are computed deterministically — the LLM only interprets and phrases.</li>
+          <li>Stay within Vercel + Neon free-tier limits; invite/approval gating protects OpenRouter bot spend.</li>
           <li>Strict TypeScript; <code>src/domain/</code> stays free of infrastructure imports.</li>
         </ul>
       </section>

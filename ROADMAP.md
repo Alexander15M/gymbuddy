@@ -14,14 +14,15 @@ Working plan for Gym Agent. Stages are built in order; each one is finished, tes
 | 5 | Workout management, corrections, clarification | Done |
 | 6 | Historical queries and analytics | Done |
 | 7 | Reliability, monitoring, retention, docs | Done |
-| 8 | V2 Research: Kaggle + synthetic data calibration | Next |
-| 9 | V2 Analytics & projections API (Previous / Current / Projected) | Not started |
-| 10 | V2 Conversational companion (Q&A, suggestions, chat memory) | Not started |
-| 11 | V2 Companion app UI (PWA) | Not started |
+| 8 | V2 Foundation: Next.js + Neon Postgres + Drizzle + D1 migration | Done |
+| 9 | V2 Auth & Bot Access: Neon Auth, invite gate, Telegram linking | Done |
+| 10 | V2 Webapp Core: Tonnage dashboard, workout editor, Health sync webhook | Done |
+| 11 | V2 Research: Kaggle + synthetic backtest for lift projections | Next |
+| 12 | V2 Intelligence: Lift weight projections UI & grounded AI coach chat | Not started |
 
 ## Current open items
 
-Next: Stage 8 (download Kaggle strength-log dataset + run local ablation experiments to validate e1RM, projection math, minimum-data gates, and schema gaps before coding V2). While researching, keep logging real workouts in Telegram.
+Next: Stage 11 (local Kaggle + synthetic backtest to calibrate lift e1RM projections, minimum-data gates, and confidence bands before building Stage 12 UI & AI coach chat).
 
 ## Stage 0 — Project initialization
 
@@ -136,48 +137,58 @@ Acceptance: tests for `deleteExpired`, `X-Request-Id`, `429 rate_limited` + wind
 
 ## V2 — Gym Companion & Projections
 
-V2 turns the logger into a data-backed gym companion. **Core rule:** all statistics, comparisons, and lift projections are computed deterministically from real data — the LLM only interprets questions and phrases advice.
+V2 turns the logger into a multi-user webapp and data-backed gym companion. **Core rule:** all statistics, tonnage, and lift projections are computed deterministically from real data — the LLM only interprets questions and phrases advice.
 
-## Stage 8 — Research & Data Calibration (No Production Code)
+## Stage 8 — NeonDB, Drizzle & Next.js Foundation
 
-Objective: test what data we have vs. what we need before committing to schema or projection formulas.
-
-Planned:
-- Run local backtests (gitignored scripts) on 1–2 Kaggle strength-log CSVs + a small synthetic edge-case suite (plateaus, deloads, missed weeks, `kg`/`lb`, `each hand`).
-- History-length ablation: compare 2, 4, 8, and 12+ weeks of prior data to pick a minimum-session gate (e.g. `>= 4` sessions across `>= 3` weeks).
-- Feature-level ablation: compare e1RM-only vs. volume/recency vs. damped trend vs. optional RPE/bodyweight to see which signals actually reduce prediction error.
-- Decide e1RM formula + rep cap (e.g. Epley/Brzycki up to 10–12 reps) and confidence-band calculation.
-
-## Stage 9 — Deterministic Analytics & Projections API
-
-Objective: expose `Previous` / `Current` / `Projected` stats via REST API for both the companion and future UI.
+Objective: replace the Cloudflare Worker + D1 stack with a unified Next.js (App Router) + Neon Postgres codebase in this repo, preserving existing workout data.
 
 Planned:
-- Apply only schema additions validated by Stage 8 (likely `user_profile` for bodyweight, preferred unit, training goal; optional `rpe` / `set_type` only if backtest shows clear value).
-- Endpoints: `/api/v1/analytics/overview` and `/api/v1/analytics/exercises/:id` returning previous window, current window, and damped projected e1RM range (or `insufficient_data` below the gate).
-- Unit normalization (`kg` ↔ `lb`) and strict separation of `each hand` vs. barbell/machine sets.
+- Scaffold unified Next.js (App Router) on Vercel + Neon Postgres, reusing `src/domain/`, `src/llm/`, and Telegram logic (retire/archive the Cloudflare Worker once live).
+- Define multi-tenant Drizzle ORM schema (`@neondatabase/serverless`) with `user_id` scoping on workouts, exercises, sets, inbox, and sessions, plus Health tables (`health_daily_metrics`, `health_workouts`).
+- Build a one-time D1-to-Neon export/import migration script to carry over existing production workouts cleanly.
 
-## Stage 10 — Conversational Companion (Q&A & Suggestions)
+## Stage 9 — Neon Auth, Invite Gate & Multi-User Telegram Bot
 
-Objective: multi-turn Q&A and coaching grounded in deterministic data.
-
-Planned:
-- Add `chat_messages` table with retention TTL for short-term conversation context.
-- LLM tool-calling over deterministic backend queries (`getExerciseHistory`, `getProjection`, `getWeeklyBalance`, `getRecentWorkouts`) — never raw hallucinated stats.
-- Support both Telegram and `POST /api/v1/chat`.
-- Guardrails: Spanish/English matching user, calm non-Duolingo tone, training suggestions only (no medical/injury diagnosis).
-
-## Stage 11 — Companion App UI (PWA)
-
-Objective: mobile-friendly frontend over the Worker API.
+Objective: secure user accounts, gate OpenRouter bot costs, and link webapp logins to Telegram.
 
 Planned:
-- Lightweight PWA (Cloudflare Pages, free tier) with CORS + API-key or Cloudflare Access auth.
-- Three core views: Dashboard (`Previous` / `Current` / `Projected` + muscle balance), Exercise Detail (e1RM trend + projected band), and Companion Chat.
+- Integrate Neon Auth synced directly into Neon Postgres.
+- Add invite-only / admin-approved access control gating Telegram bot linking and usage to protect OpenRouter spend.
+- Implement Telegram account linking via one-click `/start <one-time-token>` deep link with a 6-digit `/link <code>` fallback.
+- Port Telegram webhook, workout management, historical queries, and scheduled weekly summary / retention jobs to Next.js API routes + Vercel Cron.
+
+## Stage 10 — Webapp Dashboard, Workout Editor & Health Sync Webhook
+
+Objective: deliver volume analytics, browser-based history editing, and Apple/Google Health ingest while keeping Telegram as the fast logger.
+
+Planned:
+- Compute and display total volume / tonnage lifted (`sets × reps × weight`) by week, month, and all-time.
+- Build workout history view with edit and delete controls in the browser (Telegram remains the primary quick logger).
+- Expose an authenticated Health sync ingest webhook (for iOS Shortcuts / Health Auto Export and Android sync bridges) storing body weight, workout duration + active calories, sleep + resting HR + HRV, and daily steps + active energy.
+
+## Stage 11 — Projection Calibration (Kaggle + Synthetic Backtest)
+
+Objective: validate lift projection math and minimum-data gates offline before exposing forecasts in the UI.
+
+Planned:
+- Run local gitignored backtests on Kaggle strength-log CSVs + synthetic edge cases (plateaus, deloads, missed weeks, `kg`/`lb`, `each hand`).
+- Run history-length ablation (`2 / 4 / 8 / 12+` weeks) to set minimum-data gates and feature ablation (e1RM, tonnage, damping, body weight / recovery signals).
+- Lock the e1RM formula, rep cap, and 4–12 week confidence-band calculation.
+
+## Stage 12 — Lift Projections UI & Grounded AI Coach Chat
+
+Objective: ship deterministic lift forecasts and a multi-turn coaching chat grounded in real workout and Health data.
+
+Planned:
+- Display `Previous / Current / Projected` lift weight projections (e1RM + working weight over 4–12 weeks with confidence bands, or `insufficient_data` below the gate) in the webapp.
+- Add multi-turn AI coach chat in the webapp (and Telegram) backed by `chat_messages` retention TTL and deterministic tool-calling over workouts, tonnage, projections, and Health recovery metrics.
+- Guardrails: Spanish/English matching user, calm non-Duolingo tone, training suggestions only (no medical or injury diagnosis).
 
 ## Standing constraints
 
-- Stay within Cloudflare free-tier allowances; no always-on servers, Docker, Redis, or extra services.
-- Strict TypeScript; domain logic stays free of infrastructure imports.
+- All statistics, tonnage, and lift projections are computed deterministically — the LLM only interprets and phrases.
+- Stay within free-tier hosting allowances (Vercel Hobby + Neon Free Tier + low-cost OpenRouter models, with invite/approval gating on bot usage).
+- Strict TypeScript; `src/domain/` stays free of infrastructure imports.
 - Every stage ships with tests and documentation updates.
 - Never log or commit secrets or unnecessary raw message content.
