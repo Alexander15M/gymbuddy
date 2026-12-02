@@ -12,3 +12,4 @@ scratch/
 dataset/
 *.tsbuildinfo
 *.log
+.neon
