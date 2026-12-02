@@ -144,6 +144,7 @@ export const workoutSets = pgTable(
     reps: integer("reps"),
     weight: doublePrecision("weight"),
     weightUnit: text("weight_unit").$type<"kg" | "lb">(),
+    rpe: doublePrecision("rpe"),
     notes: text("notes"),
   },
   (table) => [
@@ -288,4 +289,25 @@ export const healthSyncTokens = pgTable(
       .defaultNow(),
   },
   (table) => [index("idx_health_sync_tokens_user_id").on(table.userId)],
+);
+
+/** Grounded AI coach conversation history with 30-day retention TTL. */
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: uuid("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => appUsers.userId, { onDelete: "cascade" }),
+    role: text("role").$type<"user" | "assistant">().notNull(),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index("idx_chat_messages_user_created").on(table.userId, table.createdAt),
+    index("idx_chat_messages_expires_at").on(table.expiresAt),
+  ],
 );

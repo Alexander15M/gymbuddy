@@ -9,5 +9,6 @@ dist/
 .env.*
 next-env.d.ts
 scratch/
+dataset/
 *.tsbuildinfo
 *.log

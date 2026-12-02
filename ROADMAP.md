@@ -17,12 +17,12 @@ Working plan for Gym Agent. Stages are built in order; each one is finished, tes
 | 8 | V2 Foundation: Next.js + Neon Postgres + Drizzle + D1 migration | Done |
 | 9 | V2 Auth & Bot Access: Neon Auth, invite gate, Telegram linking | Done |
 | 10 | V2 Webapp Core: Tonnage dashboard, workout editor, Health sync webhook | Done |
-| 11 | V2 Research: Kaggle + synthetic backtest for lift projections | Next |
-| 12 | V2 Intelligence: Lift weight projections UI & grounded AI coach chat | Not started |
+| 11 | V2 Research: Kaggle + synthetic backtest for lift projections | Done |
+| 12 | V2 Intelligence: Lift weight projections UI & grounded AI coach chat | Done |
 
 ## Current open items
 
-Next: Stage 11 (local Kaggle + synthetic backtest to calibrate lift e1RM projections, minimum-data gates, and confidence bands before building Stage 12 UI & AI coach chat).
+All V2 stages (8–12) are implemented and verified locally. Ready for Neon/Vercel deployment and live end-to-end verification.
 
 ## Stage 0 — Project initialization
 

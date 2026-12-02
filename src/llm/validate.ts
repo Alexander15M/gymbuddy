@@ -25,12 +25,18 @@ const nullableDate = z
   })
   .pipe(z.iso.date().nullable());
 
-const extractedSetSchema = z.object({
-  reps: z.number().int().min(0).max(100_000).nullable().optional().transform((v) => v ?? null),
-  weight: z.number().min(0).max(1_000_000).nullable().optional().transform((v) => v ?? null),
-  weightUnit: z.enum(["kg", "lb"]).nullable().optional().transform((v) => v ?? null),
-  notes: nullableText(500),
-});
+const extractedSetSchema = z
+  .object({
+    reps: z.number().int().min(0).max(100_000).nullable().optional().transform((v) => v ?? null),
+    weight: z.number().min(0).max(1_000_000).nullable().optional().transform((v) => v ?? null),
+    weightUnit: z.enum(["kg", "lb"]).nullable().optional().transform((v) => v ?? null),
+    rpe: z.number().min(1).max(10).nullable().optional(),
+    notes: nullableText(500),
+  })
+  .transform((s) => {
+    const { rpe, ...rest } = s;
+    return rpe != null ? { ...rest, rpe } : rest;
+  });
 
 const normalizedSetSchema = extractedSetSchema.superRefine((set, ctx) => {
   if (set.weightUnit !== null && set.weight === null) {

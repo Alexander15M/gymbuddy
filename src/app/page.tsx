@@ -1,13 +1,17 @@
 import Link from "next/link";
+import { neonChatRepository } from "../db/neon/chat";
 import { createNeonDb } from "../db/neon/client";
 import { neonHealthRepository } from "../db/neon/health";
 import { neonWorkoutsRepository } from "../db/neon/workouts";
+import { computeExerciseProjections } from "../domain/projections";
 import { computeTonnageSummary } from "../domain/tonnage";
 import { getAuthenticatedAppUser } from "../lib/auth/access";
 import { isNeonAuthConfigured } from "../lib/auth/server";
 import { localIsoDate } from "../telegram/weeklySummaryFormat";
 import { AccountPanel } from "./components/AccountPanel";
+import { CoachChatPanel } from "./components/CoachChatPanel";
 import { HealthSyncPanel } from "./components/HealthSyncPanel";
+import { ProjectionsPanel } from "./components/ProjectionsPanel";
 import { TonnageDashboard } from "./components/TonnageDashboard";
 import { WorkoutHistoryEditor } from "./components/WorkoutHistoryEditor";
 
@@ -19,6 +23,9 @@ export default async function HomePage() {
 
   let dashboardData: {
     tonnage: ReturnType<typeof computeTonnageSummary>;
+    projections: ReturnType<typeof computeExerciseProjections>;
+    chatMessages: Array<{ id: string; role: "user" | "assistant"; content: string }>;
+    chatDailyUsed: number;
     recentWorkouts: Awaited<
       ReturnType<ReturnType<typeof neonWorkoutsRepository>["list"]>
     >;
@@ -41,27 +48,51 @@ export default async function HomePage() {
     const db = createNeonDb();
     const workoutsRepo = neonWorkoutsRepository(db);
     const healthRepo = neonHealthRepository(db);
+    const chatRepo = neonChatRepository(db);
 
-    const [recentWorkouts, allForTonnage, syncTokens, healthSnapshot] =
-      await Promise.all([
-        workoutsRepo.list(ctx.user.id, { limit: 25, offset: 0 }),
-        workoutsRepo.list(ctx.user.id, { limit: 100, offset: 0 }),
-        healthRepo.listSyncTokens(ctx.user.id),
-        healthRepo.getRecentSnapshot(ctx.user.id),
-      ]);
+    const [
+      recentWorkouts,
+      allForAnalytics,
+      syncTokens,
+      healthSnapshot,
+      chatHistory,
+      chatDailyUsed,
+    ] = await Promise.all([
+      workoutsRepo.list(ctx.user.id, { limit: 25, offset: 0 }),
+      workoutsRepo.list(ctx.user.id, { limit: 100, offset: 0 }),
+      healthRepo.listSyncTokens(ctx.user.id),
+      healthRepo.getRecentSnapshot(ctx.user.id),
+      chatRepo.listRecent(ctx.user.id, 30),
+      chatRepo.countUserMessagesToday(ctx.user.id),
+    ]);
 
     const referenceDate = localIsoDate(
       new Date(),
       ctx.appUser.timezoneOffsetMinutes / 60,
     );
     const firstMetric = healthSnapshot.dailyMetrics[0];
+    const latestWithBw = healthSnapshot.dailyMetrics.find(
+      (m) => m.bodyWeightKg !== null,
+    );
 
     dashboardData = {
       tonnage: computeTonnageSummary(
-        allForTonnage.items,
+        allForAnalytics.items,
         ctx.appUser.preferredUnit,
         referenceDate,
       ),
+      projections: computeExerciseProjections(
+        allForAnalytics.items,
+        ctx.appUser.preferredUnit,
+        referenceDate,
+        latestWithBw?.bodyWeightKg ?? null,
+      ),
+      chatMessages: chatHistory.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+      })),
+      chatDailyUsed,
       recentWorkouts,
       syncTokens,
       latestMetric: firstMetric
@@ -153,6 +184,12 @@ export default async function HomePage() {
           {dashboardData && (
             <>
               <TonnageDashboard initialSummary={dashboardData.tonnage} />
+              <ProjectionsPanel initialProjections={dashboardData.projections} />
+              <CoachChatPanel
+                initialMessages={dashboardData.chatMessages}
+                initialDailyUsed={dashboardData.chatDailyUsed}
+                dailyLimit={25}
+              />
               <HealthSyncPanel
                 initialTokens={dashboardData.syncTokens}
                 latestMetric={dashboardData.latestMetric}

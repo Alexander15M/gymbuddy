@@ -16,6 +16,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:migrate:d1": "tsx scripts/migrate-d1-to-neon.ts",
+    "calibrate": "tsx scripts/calibration/backtest.ts",
+    "calibrate:opl": "tsx scripts/calibration/openpowerlifting.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p test",
     "test": "vitest run",
     "test:watch": "vitest",

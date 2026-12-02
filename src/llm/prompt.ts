@@ -1,7 +1,7 @@
 import type { AnalyticsQueryResult, WeeklyReport } from "../domain/analytics";
 import type { Workout } from "../domain/workout";
 
-export const EXTRACTION_PROMPT_VERSION = "v4";
+export const EXTRACTION_PROMPT_VERSION = "v5";
 
 export function buildExtractionSystemPrompt(): string {
   return [
@@ -26,6 +26,7 @@ export function buildExtractionSystemPrompt(): string {
     '            "reps": integer >= 0 | null,',
     '            "weight": number >= 0 | null,',
     '            "weightUnit": "kg" | "lb" | null,',
+    '            "rpe": number (1 to 10) | null,',
     '            "notes": string | null',
     "          }",
     "        ]",

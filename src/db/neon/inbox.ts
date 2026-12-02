@@ -1,6 +1,6 @@
 import { and, eq, lt } from "drizzle-orm";
 import type { NeonDatabase } from "./client";
-import { inboxMessages, telegramLinkTokens } from "./schema";
+import { chatMessages, inboxMessages, telegramLinkTokens } from "./schema";
 
 export interface InsertNeonInboxInput {
   userId: string | null;
@@ -104,6 +104,7 @@ export function neonInboxRepository(db: NeonDatabase) {
     async deleteExpired(now = new Date()): Promise<{
       inboxDeleted: number;
       linkTokensDeleted: number;
+      chatMessagesDeleted: number;
     }> {
       const deletedInbox = await db
         .delete(inboxMessages)
@@ -113,9 +114,14 @@ export function neonInboxRepository(db: NeonDatabase) {
         .delete(telegramLinkTokens)
         .where(lt(telegramLinkTokens.expiresAt, now))
         .returning({ token: telegramLinkTokens.token });
+      const deletedChats = await db
+        .delete(chatMessages)
+        .where(lt(chatMessages.expiresAt, now))
+        .returning({ id: chatMessages.id });
       return {
         inboxDeleted: deletedInbox.length,
         linkTokensDeleted: deletedTokens.length,
+        chatMessagesDeleted: deletedChats.length,
       };
     },
   };

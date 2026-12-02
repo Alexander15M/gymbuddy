@@ -112,6 +112,7 @@ export function neonWorkoutsRepository(db: NeonDatabase) {
         reps: number | null;
         weight: number | null;
         weightUnit: WeightUnit | null;
+        rpe?: number | null;
         notes: string | null;
       }>
     >();
@@ -131,6 +132,7 @@ export function neonWorkoutsRepository(db: NeonDatabase) {
           reps: s.reps,
           weight: s.weight,
           weightUnit: toWeightUnit(s.weightUnit),
+          rpe: s.rpe,
           notes: s.notes,
         });
         setsByWe.set(s.workoutExerciseId, list);
@@ -187,6 +189,7 @@ export function neonWorkoutsRepository(db: NeonDatabase) {
           reps: s.reps ?? null,
           weight: s.weight ?? null,
           weightUnit: s.weightUnit ?? null,
+          rpe: s.rpe ?? null,
           notes: s.notes ?? null,
         });
       });

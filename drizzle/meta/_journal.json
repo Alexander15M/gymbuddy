@@ -8,6 +8,13 @@
       "when": 1796222920120,
       "tag": "0000_slippery_miracleman",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796231274211,
+      "tag": "0001_yellow_anthem",
+      "breakpoints": true
     }
   ]
 }

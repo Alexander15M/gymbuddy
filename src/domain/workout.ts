@@ -8,6 +8,7 @@ export interface WorkoutSet {
   reps: number | null;
   weight: number | null;
   weightUnit: WeightUnit | null;
+  rpe?: number | null;
   notes: string | null;
 }
 
@@ -36,6 +37,7 @@ export interface WorkoutSetInput {
   reps?: number | null;
   weight?: number | null;
   weightUnit?: WeightUnit | null;
+  rpe?: number | null;
   notes?: string | null;
 }
 

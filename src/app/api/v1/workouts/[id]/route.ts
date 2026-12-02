@@ -8,6 +8,7 @@ const patchSetSchema = z.object({
   reps: z.number().int().min(0).max(100_000).nullable().optional(),
   weight: z.number().min(0).max(1_000_000).nullable().optional(),
   weightUnit: z.enum(["kg", "lb"]).nullable().optional(),
+  rpe: z.number().min(1).max(10).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
 });
 
@@ -85,6 +86,7 @@ export async function PATCH(
           reps: s.reps ?? null,
           weight: s.weight ?? null,
           weightUnit: s.weightUnit ?? null,
+          rpe: s.rpe ?? null,
           notes: s.notes ?? null,
         })),
       }))
@@ -96,6 +98,7 @@ export async function PATCH(
           reps: s.reps,
           weight: s.weight,
           weightUnit: s.weightUnit,
+          rpe: s.rpe ?? null,
           notes: s.notes,
         })),
       }));
